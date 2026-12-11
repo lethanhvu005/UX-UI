@@ -1,7 +1,7 @@
 import { HANDBOOK } from '../data/content.js';
 
-// Classification is explicitly chosen by the user. No image recognition is
-// inferred from a filename or simulated with a timer.
+// These are the supported materials for confirmed scan records. Gemini may
+// suggest a material from the photo; the user confirms or corrects it before save.
 const GROUPS = {
   plastic: ['recycle', 'Rác tái chế', 'Nhựa sạch, khô; kiểm tra ký hiệu và hướng dẫn tại điểm thu gom.'],
   paper: ['recycle', 'Rác tái chế', 'Giữ giấy khô, tách giấy dính thức ăn hoặc dầu mỡ.'],

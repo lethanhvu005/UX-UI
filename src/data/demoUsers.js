@@ -38,18 +38,30 @@ export function resolveDemoUser(value) {
   return DEMO_USER_BY_ID[value] || DEMO_USER_BY_ID[LEGACY_DEMO_RECIPIENTS[value]] || DEMO_USERS.find(user => user.name === value || user.avatar === value) || null;
 }
 
-export function getDemoRanking({ sessionKind, user, total } = {}) {
-  // An edited demo name or a registered account stays its own identity. Only the
-  // original demo self uses its local lifetime total; the five-person sample list
-  // never gains an extra row and never writes invented points into saved state.
-  const localSelf = sessionKind === 'demo' && user?.demoUserId === DEMO_SELF.id
-    && user?.name === DEMO_SELF.name && Number.isFinite(total);
+export function getDemoMembers({ sessionKind, user, total } = {}) {
+  // The fifth position represents the active profile. Identity must not depend
+  // on an editable display name, and the ranking must use lifetime points rather
+  // than the spendable balance. This view never writes peer scores to a profile.
+  const hasProfile = ['demo', 'account'].includes(sessionKind)
+    && typeof user?.name === 'string' && user.name.trim() && Number.isFinite(total);
   return DEMO_USERS.map(member => {
-    const local = localSelf && member.id === DEMO_SELF.id;
-    return { ...member, userId: member.id, sample: true,
-      points: local ? Math.max(0, Math.floor(total)) : member.illustrativePoints,
-      pointsSource: local ? 'local' : 'sample' };
-  }).sort((a, b) => b.points - a.points).map((member, index) => ({ ...member, rank: index + 1 }));
+    if (!hasProfile || member.id !== DEMO_SELF.id) return {
+      ...member, userId: member.id, sample: true, isCurrentUser: false,
+      points: member.illustrativePoints, pointsSource: 'sample',
+    };
+    const id = sessionKind === 'account' ? user.id || 'current-account' : DEMO_SELF.id;
+    return {
+      ...member, id, userId: id, sample: false, isCurrentUser: true,
+      name: user.name, avatar: user.avatar || DEMO_SELF.avatar,
+      role: 'Thành viên GreenSteps', bio: 'Hồ sơ và thành tích của bạn trên thiết bị này.',
+      focus: 'Hành trình xanh của bạn', habit: 'Mỗi lượt phân loại đã xác nhận góp thêm vào tổng điểm tích lũy.',
+      points: Math.max(0, Math.floor(total)), pointsSource: 'local',
+    };
+  });
+}
+export function getDemoRanking(profile = {}) {
+  return getDemoMembers(profile).sort((a, b) => b.points - a.points)
+    .map((member, index) => ({ ...member, rank: index + 1 }));
 }
 export const DEMO_RANKING = Object.freeze(getDemoRanking().map(Object.freeze));
 

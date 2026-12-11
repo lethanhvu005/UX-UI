@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_USERS, DEMO_SELF, DEMO_FRIENDS, DEMO_RANKING, DEMO_POSTS, DEMO_COMMENTS, getDemoRanking, migrateDemoProfile, resolveDemoUser } from '../src/data/demoUsers.js';
+import { DEMO_USERS, DEMO_SELF, DEMO_FRIENDS, DEMO_RANKING, DEMO_POSTS, DEMO_COMMENTS, getDemoMembers, getDemoRanking, migrateDemoProfile, resolveDemoUser } from '../src/data/demoUsers.js';
 import { createProfile, mergeProfile, migrateEnvelope } from '../src/data/state.js';
 
 const oldUser = () => ({ id: 'demo', name: 'Healing', email: 'vule@gmail.com', birth: '30/10/2005', country: 'VietNam', avatar: 'av_nonla_big' });
@@ -21,7 +21,7 @@ test('Exactly the five supplied names have distinct stable identities across fix
   assert.equal(createProfile(null, true).user.birth, '');
 });
 
-test('Ranking is five unique sample identities; only default demo self uses local lifetime points', () => {
+test('Ranking and member details track the active profile identity and lifetime points after edits or account changes', () => {
   const profile = createProfile(null, true);
   const ranking = getDemoRanking({ ...profile, sessionKind: 'demo' });
   const self = ranking.find(row => row.id === DEMO_SELF.id);
@@ -30,9 +30,23 @@ test('Ranking is five unique sample identities; only default demo self uses loca
   assert.equal(earned[0].id, DEMO_SELF.id); assert.equal(earned[0].points, 900); assert.equal(earned[0].rank, 1);
   assert.equal(new Set(earned.map(row => row.id)).size, 5); assert.equal(earned.length, 5);
   assert.ok(earned.every((row, i, rows) => i === 0 || rows[i - 1].points >= row.points));
-  const registered = getDemoRanking({ sessionKind: 'account', user: { ...profile.user, id: 'account-real' }, total: 9999 });
-  const custom = getDemoRanking({ sessionKind: 'demo', user: { ...profile.user, name: 'Tên riêng của tôi' }, total: 9999 });
-  assert.deepEqual(registered, DEMO_RANKING); assert.deepEqual(custom, DEMO_RANKING);
+  const editedProfile = { ...profile, sessionKind: 'demo', user: { ...profile.user, name: 'vũ', avatar: 'file:///my-photo.jpg' }, points: 10, total: 264 };
+  const custom = getDemoRanking(editedProfile);
+  const editedSelf = custom.find(row => row.isCurrentUser);
+  assert.equal(editedSelf.id, DEMO_SELF.id); assert.equal(editedSelf.name, 'vũ');
+  assert.equal(editedSelf.avatar, 'file:///my-photo.jpg'); assert.equal(editedSelf.points, 264);
+  assert.equal(editedSelf.rank, 5); assert.equal(editedSelf.pointsSource, 'local');
+  assert.equal(custom.some(row => row.name === 'vule'), false);
+  const { rank, ...editedMember } = editedSelf;
+  assert.deepEqual(getDemoMembers(editedProfile).find(row => row.isCurrentUser), editedMember);
+  const registered = getDemoRanking({ sessionKind: 'account', user: { id: 'account-real', name: 'Tên tài khoản', avatar: 'file:///account.jpg' }, total: 9999 });
+  assert.equal(registered.length, 5); assert.equal(new Set(registered.map(row => row.id)).size, 5);
+  assert.equal(registered[0].id, 'account-real'); assert.equal(registered[0].name, 'Tên tài khoản');
+  assert.equal(registered[0].points, 9999); assert.equal(registered[0].isCurrentUser, true);
+  assert.equal(registered.some(row => row.id === DEMO_SELF.id), false);
+  const switched = getDemoRanking({ sessionKind: 'account', user: { id: 'account-other', name: 'Tài khoản khác' }, total: 0 });
+  assert.equal(switched.find(row => row.isCurrentUser).points, 0);
+  assert.equal(switched.some(row => row.id === 'account-real'), false);
   assert.equal(profile.total, 348); assert.equal(DEMO_SELF.illustrativePoints, 348);
 });
 

@@ -5,7 +5,7 @@ import { C, z, shadow } from '../theme';
 import { Icon, Img, Press, Screen, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
 import { ACTIVITIES } from '../data/content';
-import { DEMO_USERS } from '../data/demoUsers';
+import { getDemoMembers } from '../data/demoUsers';
 import { DemoMemberSheet } from '../components/DemoMemberSheet';
 
 // Trang chủ (205:3852) — nội dung cuộn theo outline Figma.
@@ -141,15 +141,15 @@ export function Home() {
           <Txt s={18} w="800" c={C.greenText} style={{ marginTop: z(4), letterSpacing: 0.5 }}>GreenSteps</Txt>
           <View style={{ height: z(252), width: '100%', marginTop: z(10) }}>
             <Img name="home_image50" style={{ position: 'absolute', alignSelf: 'center', top: z(8), width: z(184), height: z(184) }} mode="contain" />
-            {DEMO_USERS.map((member, index) => {
+            {getDemoMembers(store).map((member, index) => {
               const position = index === 4 ? { alignSelf: 'center', top: z(198) } : { [index % 2 ? 'right' : 'left']: z(4), top: z(index < 2 ? 16 : 120) };
               return <Press key={member.id} label={`Giới thiệu ${member.name}`} onPress={() => setMember(member)} style={[st.member, position]}>
                 <Img name={member.avatar} style={{ width: z(24), height: z(24), borderRadius: z(12) }} />
-                <Txt s={10} w="700">{member.name}</Txt>
+                <Txt s={10} w="700" numberOfLines={1} style={{ maxWidth: '100%' }}>{member.name}</Txt>
               </Press>;
             })}
           </View>
-          <Txt s={10} c={C.grey} center>5 hồ sơ minh họa · Chạm để xem phần giới thiệu</Txt>
+          <Txt s={10} c={C.grey} center>Hồ sơ của bạn và 4 thành viên minh họa · Chạm để xem giới thiệu</Txt>
           <Txt s={12} w="500" center style={{ marginTop: z(6) }}>“Hành động nhỏ hôm nay - Môi trường xanh mai sau.”</Txt>
           <Txt s={14} w="300" center style={{ marginTop: z(10), lineHeight: z(18) }}>
             Mỗi việc làm đúng về rác thải đều góp phần giảm ô nhiễm, tái chế tài nguyên và bảo vệ sức khỏe cộng đồng. Chúng tôi mong muốn biến việc phân loại rác trở thành thói quen dễ dàng và thú vị cho tất cả mọi người.

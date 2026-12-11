@@ -1,4 +1,10 @@
-# GreenSteps 1.3.1 — Bản đồ, dữ liệu Đà Nẵng và Google iOS
+# GreenSteps 1.4 — Nhận diện rác qua ảnh với Gemini
+
+Bản **1.4** bổ sung **Quét nhận diện**: chọn/chụp ảnh, nhấn Quét, Gemini 3.5 Flash-Lite phân tích ảnh ở phía máy chủ và trả lại tên vật, nhóm vật liệu, cách xử lý. Người dùng kiểm tra/chỉnh loại rác trước khi xác nhận lưu và cộng điểm. Gemini là nguồn ưu tiên; đã chuẩn bị giao diện kết nối mô hình được huấn luyện riêng, nhưng chưa có file model để chạy. Xem [Nhận diện ảnh và tích hợp model](docs/NHAN_DIEN_RAC_GEMINI.md).
+
+40 điểm trên bản đồ dùng tên theo địa điểm (ví dụ **Thùng rác VKU – Trần Đại Nghĩa**, **Thùng rác Bạch Đằng**), và các điểm đã lưu dùng tên mới mà vẫn giữ ghi chú. Nút Google bấm được trong Expo Go để xem hướng dẫn cài bản iPhone; đăng nhập Google thật vẫn cần development build.
+
+Tên, ảnh và điểm của bạn ở hồ sơ, bảng xếp hạng và giới thiệu lấy cùng hồ sơ hiện tại. Đổi tên (ví dụ từ `vule` thành `vũ`) không làm quay về điểm mẫu. Xếp hạng dùng **tổng điểm tích lũy** (`total`), còn số dư đổi quà dùng `points`; hai số có thể khác nhau sau khi đổi quà. Dữ liệu của bạn lưu cục bộ bằng SQLite trên Android/iOS và IndexedDB trên web; bốn thành viên còn lại vẫn là dữ liệu minh họa.
 
 Bản **1.3.1** sửa thao tác kéo/chạm bản đồ, thêm **40 thùng rác mẫu tại Đà Nẵng** (12 quanh VKU, 16 khu vực khác của Ngũ Hành Sơn, 12 khu đô thị khác), dùng đúng 5 danh tính mẫu và nối đăng nhập Google cho bản cài iOS. Icon thùng dùng tài nguyên Figma gốc; nút quét giữa là vòng tròn trắng, khung quét đen và phần lõm quanh nút theo ảnh tham chiếu.
 
@@ -81,7 +87,7 @@ Lệnh này gọi thật model `gemini-3.5-flash-lite`, có sử dụng hạn m�
 | Khóa ứng dụng | Mật mã 6 số, xác minh mật khẩu khi bật/tắt, khóa khi rời app, mở khóa hoặc quay lại đăng nhập |
 | Hồ sơ | Tên, ngày sinh, quốc gia, avatar từ thư viện, lịch sử đăng nhập và điểm cá nhân |
 | Giao diện | Chế độ tối cho các thành phần dùng chung, nút có trạng thái chờ/vô hiệu, thông báo lỗi, khung web tối đa 480 px |
-| Camera / phân loại | Camera thật, chọn ảnh thật, đổi camera, flash, xử lý quyền; chọn 1 trong 7 vật liệu, nhập khối lượng nếu có, lưu ảnh/lịch sử và cộng điểm một lần |
+| Camera / phân loại | Camera/thư viện ảnh thật, xử lý quyền, xem trước rồi nhấn Quét; Gemini nhận diện ảnh và đưa hướng dẫn, xử lý ảnh không rõ/lỗi/hủy/thử lại, chọn sửa thủ công; nhập khối lượng nếu có, lưu ảnh/kết quả và cộng điểm một lần |
 | Bản đồ | 5 loại icon thùng/điểm thu gom, cụm điểm và chọn điểm trùng tọa độ; tìm vật liệu/tên/địa chỉ; 9 nhóm vật liệu, lọc loại/khoảng cách/đã lưu/ghi nhận; GPS, thêm/sửa/xóa địa điểm riêng, ghi nhận có thể dùng/đầy/hỏng/không còn; giữ tuyến ô tô và tối đa 3 điểm dừng |
 | Thống kê | Biểu đồ và bảng từ các lượt phân loại đã lưu, khối lượng người dùng nhập, số lượt theo tuần, mục tiêu tuần chỉnh được |
 | Phần thưởng | Điểm danh theo ngày thật, chuỗi ngày, chống nhận lặp, kiểm tra số dư, đổi quà, phiếu quà đã lưu, nhắc hằng ngày |
@@ -107,7 +113,7 @@ Màu icon là quy ước giao diện GreenSteps. Tại địa điểm thực t�
 
 Tìm OSM mặc định trong bán kính 1 km. Yêu cầu có nút **Dừng tìm**, giới hạn chờ 9 giây, cache vùng gần nhau và **Tải mới khu vực này** khi hết khoảng nghỉ. Dữ liệu đã có được giữ nếu nguồn từ chối/hết thời gian; điểm mẫu là lớp riêng, không biến thành kết quả OSM. Ảnh nền chỉ tải các ô nhìn thấy; khi kéo/zoom, dùng lại các ô đang có rồi tải vùng cuối sau khi thả tay.
 
-**Dữ liệu người dùng mẫu:** Nhật Quang, Ka Bun, Bá Thiện, Chí Phước và **vule** dùng chung ID xuyên suốt giới thiệu, xếp hạng, bạn bè, chat và bài viết. Tiểu sử/điểm mẫu được tạo minh họa theo yêu cầu. Bản nâng cấp giữ hồ sơ thật, tên đã sửa, điểm, lịch sử và hội thoại cũ.
+**Dữ liệu người dùng mẫu:** Nhật Quang, Ka Bun, Bá Thiện, Chí Phước và tên hồ sơ trải nghiệm ban đầu **vule** dùng ID ổn định trong dữ liệu mẫu. Bảng xếp hạng và giới thiệu dùng hồ sơ hiện tại cho vị trí của bạn, kể cả khi đổi tên, avatar hoặc đăng nhập tài khoản riêng; bốn thành viên còn lại giữ tiểu sử/điểm minh họa theo yêu cầu. Bản nâng cấp giữ hồ sơ thật, tên đã sửa, điểm, lịch sử và hội thoại cũ.
 
 Thiết kế tính năng, mô hình dữ liệu, hướng phát triển cộng đồng và phạm vi đã làm nằm trong [`docs/THUNG_RAC_TREN_BAN_DO.md`](docs/THUNG_RAC_TREN_BAN_DO.md).
 
@@ -118,7 +124,7 @@ Thiết kế tính năng, mô hình dữ liệu, hướng phát triển cộng �
 - Tài khoản, bài viết, hội thoại, điểm và kế hoạch được lưu **trên thiết bị này**. Chưa có máy chủ để đồng bộ giữa hai điện thoại.
 - Mật khẩu, mã khôi phục và PIN được băm PBKDF2-SHA256 với salt riêng. PIN khóa giao diện, **không mã hóa toàn bộ SQLite** và không phải hệ thống tài khoản production.
 - Google iOS dùng SDK native và máy chủ xác minh chữ ký/issuer/audience/hạn token. Tài khoản Google được tách theo định danh Google, không tự gộp với tài khoản email trùng địa chỉ. Hồ sơ vẫn lưu trên thiết bị; chưa đồng bộ đám mây. Mật khẩu do Google quản lý; PIN cục bộ chưa hỗ trợ với tài khoản Google. Đăng nhập Google trên Android/web chưa được bật. Chưa nghiệm thu một lượt Google thật trên iPhone.
-- Camera chụp thật, nhưng **chưa có mô hình nhận diện ảnh**. Sau khi chụp/chọn ảnh, người dùng chọn vật liệu và xác nhận. Màn hình không giả kết quả AI.
+- Nhận diện ảnh dùng Gemini và cần Internet/gateway đang chạy. Chỉ gửi ảnh khi người dùng nhấn **Quét nhận diện**. Ảnh được thu nhỏ và mã hóa lại trước khi gửi. Kết quả là gợi ý AI cần kiểm tra; ảnh không rõ, nhiều vật hoặc vật liệu ngoài 7 nhóm có thể yêu cầu chọn lại/chọn thủ công. Chỉ cộng điểm sau khi xác nhận lưu. Chưa có file mô hình riêng được tích hợp.
 - Bản đồ lấy tile OSM, địa điểm Overpass (thùng công cộng, tái chế và điểm tập kết), địa chỉ Photon và tuyến ô tô OSRM. Nguồn cộng đồng có thể thiếu điểm hoặc tạm từ chối truy cập; app giữ điểm đã lưu và có tìm Google Maps/thêm điểm riêng. Với dữ liệu OSM, vật liệu tiếp nhận chỉ ghi khi nguồn có tag tương ứng; vật liệu của điểm mẫu được đánh dấu minh họa. Thời gian ô tô là ước tính không gồm giao thông. Đi bộ/xe đạp/xe buýt và tùy chọn tránh đường dùng Google Maps.
 - Tình trạng thùng là ghi nhận riêng có thời gian, chưa phải cảm biến hay báo cáo cộng đồng. Thêm địa điểm không tự đăng lên OpenStreetMap. Chia sẻ địa điểm/điểm dừng không kèm vị trí xuất phát riêng của bạn.
 - Chat lưu cục bộ, không gửi đến điện thoại của người khác. Nút gọi mở trình gọi điện sau khi nhập số; video mở liên kết cuộc gọi do người dùng cung cấp.
@@ -146,7 +152,7 @@ npm run build:mobile
 npm run build:web
 ```
 
-`npm test` gồm cú pháp, hồi quy import native/Fast Refresh, SQLite/migration, quy tắc điểm-ngày-thống kê, trò chơi/tra cứu, tài khoản, bản đồ/mạng/cảm ứng, dữ liệu thùng và người dùng mẫu, gom cụm marker, client Gemini, gateway HTTP và xác minh Google bằng token có chữ ký thử nghiệm. Các bài kiểm tra tự động dùng upstream mô phỏng; chỉ `check:gemini` gọi Google thật.
+`npm test` gồm cú pháp, hồi quy import native/Fast Refresh, SQLite/migration, quy tắc điểm-ngày-thống kê, trò chơi/tra cứu, tài khoản, bản đồ/mạng/cảm ứng, dữ liệu thùng và người dùng mẫu, gom cụm marker, client Gemini, gateway HTTP, xác minh Google bằng token có chữ ký thử nghiệm, chuẩn bị ảnh và nhận diện ảnh client/server. Các bài kiểm tra tự động dùng upstream mô phỏng; lệnh `check:gemini` gọi Google thật.
 
 `build:mobile` tạo **bundle Android/iOS**, không phải APK/IPA. Việc xuất bundle thành công không thay thế kiểm tra camera, micro, GPS, nút Back và quyền trên điện thoại thật. APK/IPA cần quy trình development/production build và cấu hình ký ứng dụng riêng.
 

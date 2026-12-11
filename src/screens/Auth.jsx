@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
 import { LinearGradient } from '../primitives';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C, z, shadow } from '../theme';
-import { Icon, Press, Txt, Screen, WhiteHeader } from '../ui';
+import { Btn, Icon, Overlay, Press, Txt, Screen, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
 import { passwordError, registrationErrors, validEmail } from '../services/auth';
 import { googleSignInAvailability } from '../services/googleSignIn';
@@ -22,6 +22,8 @@ export function Auth({ mode = 'login' }) {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleHelp, setGoogleHelp] = useState(false);
+  const [googleHelpError, setGoogleHelpError] = useState('');
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
@@ -57,7 +59,10 @@ export function Auth({ mode = 'login' }) {
   };
   const googleLogin = async () => {
     if (busy) return;
-    if (!googleAvailability.available) { setMessage(googleAvailability.message); return; }
+    if (!googleAvailability.available) {
+      Keyboard.dismiss(); setMessage(''); setGoogleHelpError(''); setGoogleHelp(true);
+      return;
+    }
     const controller = new AbortController(); googleRequest.current = controller;
     setBusy(true); setGoogleBusy(true); setMessage(''); setErrors({});
     try {
@@ -67,6 +72,11 @@ export function Auth({ mode = 'login' }) {
       nav.reset('home');
     } catch { if (!controller.signal.aborted) setMessage('Chưa đăng nhập được với Google. Vui lòng thử lại.'); }
     finally { googleRequest.current = null; setBusy(false); setGoogleBusy(false); }
+  };
+  const openGoogleGuide = async () => {
+    setGoogleHelpError('');
+    try { await Linking.openURL('https://github.com/lethanhvu005/UX-UI/blob/main/docs/GOOGLE_DANG_NHAP_IOS.md'); }
+    catch { setGoogleHelpError('Chưa mở được hướng dẫn. Vui lòng thử lại.'); }
   };
   return (
     <LinearGradient colors={[C.green, '#c1fd67']} style={{ flex: 1 }}>
@@ -98,7 +108,7 @@ export function Auth({ mode = 'login' }) {
                 <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy && !googleBusy} disabled={busy} onPress={submit} />
                 {isLogin && <>
                   <View style={s.orRow}><View style={s.line} /><Txt s={12} c="#889688">Hoặc</Txt><View style={s.line} /></View>
-                  <Press label="Đăng nhập với Google" onPress={googleLogin} disabled={busy || !googleAvailability.available} style={[s.google, (busy || !googleAvailability.available) && { opacity: 0.55 }]}>{googleBusy ? <ActivityIndicator size="small" color="#4285F4" /> : <Icon name="logo-google" size={18} color="#4285F4" />}<Txt s={14}>{googleBusy ? 'Đang xác thực…' : 'Đăng nhập với Google'}</Txt></Press>
+                  <Press label="Đăng nhập với Google" onPress={googleLogin} disabled={busy} style={[s.google, busy && { opacity: 0.55 }]}>{googleBusy ? <ActivityIndicator size="small" color="#4285F4" /> : <Icon name="logo-google" size={18} color="#4285F4" />}<Txt s={14}>{googleBusy ? 'Đang xác thực…' : 'Đăng nhập với Google'}</Txt></Press>
                   <Txt s={10} c="#748174" center style={{ marginTop: z(6), lineHeight: z(15) }}>{googleAvailability.message}</Txt>
                   {googleAvailability.available && <Txt s={10} c="#748174" center style={{ marginTop: z(6) }}>Hồ sơ Google và hồ sơ đăng ký bằng mật khẩu được lưu riêng.</Txt>}
                   <Press label="Dùng thử giao diện" onPress={demo} disabled={busy} style={s.demo}><Icon name="leaf-outline" size={18} color={C.greenDark} /><Txt s={14} w="600" c={C.greenDark}>Dùng thử giao diện</Txt></Press>
@@ -111,6 +121,19 @@ export function Auth({ mode = 'login' }) {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      <Overlay visible={googleHelp} onClose={() => setGoogleHelp(false)}>
+        <View style={s.googleHelp}>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <View style={{ alignItems: 'center', marginBottom: z(14) }}><Icon name="logo-google" size={30} color="#4285F4" /></View>
+            <Txt s={21} w="700" center>Đăng nhập Google</Txt>
+            <Txt s={14} center style={{ marginTop: z(14), lineHeight: z(21) }}>{googleAvailability.message}</Txt>
+            {googleAvailability.code === 'EXPO_GO' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Cài bản GreenSteps dành cho iPhone (development build), rồi mở app đó để chọn tài khoản Google.</Txt>}
+            {!!googleHelpError && <Notice text={googleHelpError} />}
+            <Btn title="Xem hướng dẫn cài iPhone" onPress={openGoogleGuide} s={13} style={{ marginTop: z(20) }} />
+            <Press label="Đóng hướng dẫn Google" onPress={() => setGoogleHelp(false)} style={{ alignSelf: 'center', padding: z(14), marginTop: z(4) }}><Txt s={14} c={C.greenDark}>Đóng</Txt></Press>
+          </ScrollView>
+        </View>
+      </Overlay>
     </LinearGradient>
   );
 }
@@ -225,6 +248,7 @@ const s = StyleSheet.create({
   orRow: { flexDirection: 'row', alignItems: 'center', gap: z(10), marginTop: z(20) },
   line: { flex: 1, height: 1, backgroundColor: '#dbe4db' },
   google: { marginTop: z(15), height: z(44), borderRadius: z(10), backgroundColor: '#f2f5f2', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(10), borderWidth: 1, borderColor: '#dde5dd' },
+  googleHelp: { width: '100%', maxWidth: z(390), maxHeight: '86%', padding: z(24), borderRadius: z(24), backgroundColor: C.white },
   demo: { marginTop: z(18), minHeight: z(42), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(7), borderWidth: 1, borderColor: '#d7e7cd', borderRadius: z(12) },
   notice: { marginTop: z(14), borderRadius: z(10), padding: z(12), borderWidth: 1, borderColor: '#f0c5c8', backgroundColor: '#fff2f2' },
   illustration: { alignItems: 'center', marginVertical: z(20) },

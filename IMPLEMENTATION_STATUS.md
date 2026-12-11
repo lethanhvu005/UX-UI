@@ -1,70 +1,85 @@
-# Trạng thái triển khai GreenSteps 1.3.1 — 12/12/2026
+# Trạng thái triển khai GreenSteps 1.4.0 — 12/12/2026
 
 ## Kết quả bản cập nhật
 
-Bản 1.3.1 xử lý phản hồi mới về kéo/chọn điểm, tải bản đồ, dữ liệu Đà Nẵng, tên người dùng mẫu, icon thùng, nút quét giữa và đăng nhập Google iOS. Giữ nền mã nguồn 49 route cùng các chức năng trò chơi/Gemini của các bản trước.
+Bản 1.4.0 bổ sung **nhận diện ảnh rác qua Gemini**, chuẩn bị điểm tích hợp mô hình được train sau này, đổi 40 tên địa điểm trên bản đồ và làm nút Google có thể bấm để xử lý đúng môi trường chạy app. Giữ các luồng tài khoản, bản đồ, trò chơi và RecycleBot đã triển khai trước đó.
 
-Đợt này đối chiếu icon thùng với tài nguyên Figma đã có (`map_explore.jpg`, `bin_green.jpg`) và nút quét với ảnh tham chiếu người dùng gửi. **Chưa nghiệm thu 100% tất cả frame Figma hoặc từng pixel của toàn bộ ứng dụng.**
+Các phần đối chiếu thiết kế gần nhất là icon thùng từ tài nguyên Figma gốc và nút quét giữa từ ảnh người dùng gửi. **Chưa nghiệm thu 100% tất cả frame/pixel của toàn bộ Figma.**
 
-- Chạy app, cập nhật và cấu hình Gemini: [README](README.md).
-- Cài bản iPhone để đăng nhập Google: [Hướng dẫn Google iOS](docs/GOOGLE_DANG_NHAP_IOS.md).
-- Thiết kế tính năng bản đồ: [Thùng rác trên bản đồ](docs/THUNG_RAC_TREN_BAN_DO.md).
-- Kết quả trước đây: [Bản 1.3](reference/IMPLEMENTATION_STATUS_1.3.md), [bản 1.2](reference/IMPLEMENTATION_STATUS_1.2.md).
+- Chạy/cập nhật app: [README](README.md).
+- Nhận diện ảnh và điểm tích hợp model: [Hướng dẫn Gemini](docs/NHAN_DIEN_RAC_GEMINI.md).
+- Google trên iPhone: [Hướng dẫn Google iOS](docs/GOOGLE_DANG_NHAP_IOS.md).
+- Bản đồ: [Thùng rác trên bản đồ](docs/THUNG_RAC_TREN_BAN_DO.md).
+- Báo cáo các nền trước: [1.3](reference/IMPLEMENTATION_STATUS_1.3.md), [1.2](reference/IMPLEMENTATION_STATUS_1.2.md).
 
-## 1. Thay đổi đã thực hiện
+## 1. Nhận diện ảnh đã triển khai
 
-| Phần | Hành vi của bản 1.3.1 |
-|---|---|
-| Kéo/chọn tọa độ | Bắt cử chỉ từ đầu, giữ ưu tiên nút/marker, xử lý kéo trong Modal/ScrollView, pinch quanh điểm neo, cập nhật tọa độ khi ngón tay còn đang giữ. Chạm để chọn, nhấn giữ để thêm, nút dịch bốn hướng, GPS và nhập tọa độ tay. |
-| Luồng thêm thùng | **Thêm → chọn vị trí → Dùng vị trí đã chọn → nhập thông tin → Lưu địa điểm**. Có thể nhấn giữ trực tiếp bản đồ chính. Xác nhận dùng tọa độ mới nhất, không dùng camera cũ từ render trước. |
-| Ảnh nền | Giữ tập tile đang hiển thị trong lúc kéo/zoom; chỉ tải ô thuộc vùng cuối sau 120 ms. Không tải trước ô ngoài màn hình. Thông báo riêng cho nền tải chậm/lỗi; thao tác chọn điểm vẫn hoạt động. |
-| Tìm dữ liệu | Mặc định 1 km, có 3/5 km; deadline địa điểm 9 giây, địa chỉ 6 giây, tuyến 8 giây; hủy được yêu cầu. Cache vùng gần giữ thời điểm tải gốc/độ phủ thật. Cooldown cho lỗi nguồn/429; không đổi endpoint hay tự retry. |
-| Thùng mẫu Đà Nẵng | 40 điểm cố định: 12 quanh VKU, 16 khu Ngũ Hành Sơn khác, 12 khu đô thị khác. Ba nút vùng, bật/tắt lớp mẫu, tìm không dấu và vật liệu. Tất cả ghi **Mẫu minh họa · chưa xác minh**. |
-| Người dùng mẫu | Nhật Quang, Ka Bun, Bá Thiện, Chí Phước và **vule** dùng cùng ID ở giới thiệu/xếp hạng/chat/bài viết/thông báo/bạn bè. Tiểu sử và điểm minh họa được người dùng cho phép tạo. Giữ hồ sơ thật, các trường đã sửa, điểm, lịch sử và tin nhắn cũ. |
-| Giao diện được yêu cầu | Riêng icon thùng thường dùng pin xanh/ảnh thùng gốc từ Figma; các nhóm icon khác giữ hình trước đó. Nút quét giữa trắng, khung quét đen, đường lõm tròn; bốn tab giữ vị trí. Khoảng trống dưới nội dung tính theo nút/khuyết và safe area iOS. |
-| Google iOS | SDK native tải sau guard; Expo Go/web/Android không khởi tạo module không có. Hai Client ID cùng dự án đã cấu hình, Bundle ID `com.greenlife.coursework`, URL scheme đảo iOS Client ID và cấu hình EAS. |
-| Xác minh Google | `/api/auth/google` dùng `google-auth-library`: chữ ký, issuer, audience, hạn token, authorized presenter và email đã xác minh. Không tin đối tượng tên/email thô từ SDK và không lưu token trong hồ sơ. |
-| Hồ sơ Google | Khóa theo `google_<sub>`, không tự gộp local cùng email; đăng nhập lại giữ dữ liệu riêng. Mật khẩu do Google quản lý, PIN local chưa bật cho Google. Hủy/lỗi không tạo phiên; hàng đợi ghi có guard và khôi phục nếu hủy giữa lúc lưu. |
+| Phần | Hành vi của bản 1.4.0 |
+| --- | --- |
+| Chụp/chọn ảnh | Camera hoặc thư viện ảnh thật; mở ảnh xem trước. Chưa gửi ảnh chỉ vì chụp/chọn. |
+| Quét | Người dùng bấm **Quét nhận diện**, app xử lý ảnh và gọi gateway; có trạng thái chờ, dừng nhận diện, đổi ảnh, chụp lại và chọn thủ công. |
+| Xử lý ảnh | Giới hạn cạnh 1600 px, mã hóa lại thành JPEG tối đa 3 MiB; giữ ảnh gốc cho preview/lịch sử. Không chuyển URI/EXIF nguồn vào yêu cầu API. |
+| Gemini | `/api/scan` dùng khóa riêng phía Node, model mặc định `gemini-3.5-flash-lite`, inline image và JSON schema. Kiểm tra độc lập định dạng ảnh và cấu trúc kết quả. |
+| Kết quả | Hiển thị tên vật, nhóm vật liệu, lý do, hướng dẫn, lưu ý và nguồn. Không báo phần trăm độ chính xác chưa được kiểm định. |
+| Ảnh chưa rõ/ngoài nhóm | Giữ `uncertain`, `not_waste` hoặc `unknown`; không ép vào vật liệu cụ thể. Có chụp lại/chọn thủ công. |
+| Ưu tiên | Mọi kết quả Gemini hợp lệ được giữ, kể cả “chưa chắc” hoặc “không có rác”. Mô hình dự phòng không ghi đè và không được gọi trong trường hợp này. |
+| Model được train sau | Có `registerTrainedWasteModel({ id, predict })`; chỉ gọi model thực sự đã đăng ký khi Gemini gặp lỗi thuộc nhóm được phép dự phòng. **Chưa có file model/runtime local thực tế trong bản bàn giao.** |
+| Xác nhận | Người dùng kiểm tra hoặc chọn lại vật liệu rồi bấm **Xác nhận phân loại · +5 điểm**. Lưu lịch sử và cộng điểm một lần theo ID; nhận diện thành công chưa tự cộng điểm. |
+| Hủy và phản hồi muộn | Hủy khi dừng/đổi ảnh/rời màn; phiên yêu cầu cũ không thay kết quả của ảnh mới. Không dùng dự phòng sau hủy hoặc để vượt qua lỗi ảnh/nội dung bị chặn. |
+| Lưu trữ | Lưu kết quả nhỏ và ảnh lịch sử sau xác nhận; không lưu khóa hay payload upload riêng trong hồ sơ. Có thông tin nguồn và trường ghi nhận người dùng đã sửa vật liệu. |
 
-### Dữ liệu minh họa và dữ liệu thực
+[Google xác nhận model 3.5 Flash-Lite hỗ trợ ảnh và structured outputs](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite). Điều này xác nhận khả năng của model, không phải bảo đảm độ chính xác cho mọi ảnh rác.
 
-Lớp 40 điểm được tạo theo yêu cầu riêng, không phải kết quả OSM và không dùng để che lỗi tìm kiếm. Vị trí, giờ và vật liệu của các điểm này chỉ minh họa. Không tạo mẫu nhận pin/điện tử hoặc tự gán tình trạng đầy/trống. Tâm VKU gần đúng là mốc bố trí; các offset không phải tọa độ thùng được trường xác nhận. Nguồn/cách bố trí nằm trong [sampleBins.js](src/data/sampleBins.js).
+### Giới hạn mạng
 
-Các điểm OSM vẫn chỉ dùng tag của nguồn, giữ vật liệu chưa rõ khi thiếu dữ liệu. Điểm tự thêm, ghi nhận và ghi chú thuộc hồ sơ hiện tại; chưa đăng công khai hay đồng bộ sang máy khác. Lớp mẫu không tự ghi 40 bản ghi vào tài khoản.
+Ảnh raw tối đa 3 MiB; `/api/scan` có body tối đa 4 MiB + 16 KiB. Chat và Google auth giữ body 128 KiB. Gateway nhận body tối đa 15 giây và gọi/đọc Gemini tối đa 30 giây. Phía app có deadline toàn lượt 45 giây, gồm chuẩn bị ảnh tối đa 12 giây và một lượt chờ gateway tối đa 32 giây; thời gian dự phòng nằm trong cùng deadline toàn lượt. Không retry Gemini tự động.
 
-## 2. Kiểm chứng mã nguồn
+## 2. Bản đồ, tên địa điểm và Google
 
-`npm test` chạy thành công trên mã tích hợp cuối, gồm:
+**40 tên địa điểm** đã dùng tên đường/khu vực, như **Thùng rác VKU – Trần Đại Nghĩa**, **Thùng rác Bạch Đằng**, **Thùng tái chế Khuê Mỹ**, **Điểm thu gom Nguyễn Văn Linh**. Không còn tiền tố “Thùng mẫu” hoặc số VKU trong tên hiển thị. Snapshot điểm đã lưu/điểm dừng có tên legacy được làm mới khi hiển thị; giữ ID, ghi chú, tọa độ và tên người dùng đã sửa.
 
-| Nhóm | Kết quả |
-|---|---|
-| Cú pháp/import/DB | 51 file nguồn parse; hồi quy native Metro/Fast Refresh trên Android/iOS; SQLite, Unicode, lưu trạng thái, khóa ngoại, migration v1/v2→v3 đạt. |
-| Tài khoản cũ | Validation, PBKDF2 với tham chiếu độc lập, salt, mật khẩu sai, thay mã recovery, ẩn thông tin bí mật, PIN đạt. |
-| Google client/store | 13 nhóm đạt: guard Expo Go, tách provider, danh tính đã xác minh, hủy/lỗi, timeout kể cả fetch/JSON bỏ qua abort, cleanup native theo phiên, giữ hồ sơ cũ, hủy trong hàng đợi/lúc ghi và khôi phục lưu trữ. |
-| Google máy chủ | 7 nhóm đạt; dùng chữ ký RSA thật tạo trong test và thư viện Google với chứng chỉ fixture. Kiểm tra sai chữ ký/issuer/audience/presenter/hạn, dữ liệu lỗi, không lộ token, deadline và HTTP/CORS/rate limit. |
-| Bản đồ | 26 nhóm mạng/dữ liệu, 7 nhóm toán cảm ứng/tile, 6 nhóm thùng mẫu, 5 nhóm gom cụm đều đạt. |
-| Danh tính mẫu | 6 nhóm migration/ranking đạt, bao gồm dữ liệu cá nhân đã sửa và hội thoại cũ. |
-| Các luồng kế thừa | 7 nhóm điểm, 613 kết cục XO phòng thủ, 300 vòng phân loại, tiến độ đua vịt, lịch/khử trùng lặp, 8 nhóm client Gemini và 7 nhóm gateway đạt. |
-| Bundle | Export Android/iOS/web thành công từ mã cuối. Android/iOS là Hermes bundle, **không phải APK/IPA đã ký**. |
-| Cấu hình native iOS | `expo prebuild --platform ios --no-install` trong bản sao riêng đạt; đã kiểm tra Bundle ID, hai GID Client ID, callback Google URL scheme và cấu hình LAN của bản development. Không build Xcode/CocoaPods hoặc ký IPA. |
-| Phiên bản phụ thuộc | Kiểm tra SDK dùng dữ liệu cục bộ báo dependencies phù hợp; kiểm tra trực tuyến bị proxy timeout. Chưa coi đây là kiểm tra registry trực tuyến thành công. |
+Số lượng vẫn là 12 điểm quanh VKU, 16 khu Ngũ Hành Sơn khác và 12 khu đô thị Đà Nẵng khác. Đây vẫn là **nguồn minh họa chưa xác minh**; đổi tên không biến các tọa độ thành thùng đã khảo sát. Điểm OSM vẫn dùng tag nguồn; điểm tự thêm, ghi nhận và ghi chú thuộc hồ sơ hiện tại.
 
-Các bài Node có báo cáo TAP tổng cộng **92 test** đạt, ngoài các gate riêng về cú pháp, native import, database, auth và trò chơi nói trên. Không dùng token Google thật, không gọi OAuth/AI trong bộ test.
+Giữ phần sửa cử chỉ kéo/chạm/pinch/nhấn giữ và bộ chọn tọa độ. Ảnh nền dùng lại tile đang có trong lúc kéo, tải vùng cuối sau khi thả; lỗi nền không khóa việc chọn điểm. Tìm địa điểm có deadline 9 giây, cache theo độ phủ, hủy, cooldown và giữ dữ liệu trước khi nguồn lỗi.
 
-## 3. Kiểm tra giao diện
+**Nút Đăng nhập với Google bấm được** khi không có lượt đăng nhập đang xử lý. Trong Expo Go, thao tác mở hộp hướng dẫn cài GreenSteps iOS, không tải native module còn thiếu và không tạo phiên giả. Trên bản cài iOS phù hợp, nút gọi SDK rồi máy chủ xác minh ID token. Hai Google Client ID công khai đã cấu hình; Bundle ID là `com.greenlife.coursework`.
 
-- **11 tình huống cảm ứng CDP** trên Chromium: kéo đang giữ, commit cuối, chạm, pinch hai ngón, ưu tiên nút/marker, Modal/ScrollView, nền lỗi, xác nhận tọa độ, nhấn giữ. Khung 375 × 667 vẫn bấm được xác nhận/nút dịch/attribution.
-- **7 nhóm mạng bản đồ**: bật/tắt 40 mẫu không gọi nguồn; GPS; cache cùng/vùng gần; hủy và bỏ phản hồi muộn; deadline; reload; HTTP 429/cooldown/phục hồi. Trong fixture, hủy khoảng 55 ms, deadline khoảng 9,42 giây, Retry-After 4 giây phục hồi khoảng 4,15 giây. Đây không phải đo tốc độ Internet thực tế.
-- **7 luồng danh tính mẫu**: tên/giới thiệu/xếp hạng/bạn bè/chat/thông báo/bài mẫu, sửa tên demo với email trống, nâng cấp IndexedDB giữ điểm/lịch sử/tin nhắn.
-- **3 luồng auth web**: guard Google, đăng ký/đăng nhập local/ghi nhớ phiên, đổi mã khôi phục và từ chối mật khẩu cũ.
-- Icon Figma và nút quét đạt kiểm tra ở 375 × 667 và 390 × 844: pin dùng đúng asset gốc, đường lõm liền mạch, vòng trắng/khung quét đen ở cả theme sáng và tối. Bốn tab giữ nguyên vị trí và chuyển đúng màn. Card địa điểm/nút chỉ đường cách phần lõm hơn 12 px; chạm sát chân nút vẫn hoạt động, không bị nút quét che. Không có lỗi JavaScript trong các lượt kiểm tra này.
+Expo xác nhận thư viện Google Sign-In dùng native code cần development build và [không hoạt động trong Expo Go](https://docs.expo.dev/guides/google-authentication/). Luồng nhận diện ảnh Gemini không phụ thuộc vào đăng nhập Google OAuth trong app.
 
-Các lượt UI dùng tile/API fixture và chặn request công khai; không có lỗi JavaScript chưa xử lý trong các lượt đạt. Kiểm tra cảm ứng CDP là mô phỏng cảm ứng trình duyệt, **chưa phải thử trực tiếp trên iPhone/Android thật**.
+## 3. Dữ liệu tài khoản và các chức năng kế thừa
 
-## 4. Những phần cần nghiệm thu trên thiết bị/dịch vụ thật
+- Lượt quét đã xác nhận, lịch sử, điểm tích lũy, số dư điểm và thống kê lấy từ hồ sơ đang dùng. Android/iOS lưu SQLite, web lưu IndexedDB; chưa đồng bộ cloud.
+- Bảng xếp hạng có hồ sơ hiện tại và bốn người minh họa **Nhật Quang, Ka Bun, Bá Thiện, Chí Phước**. Điểm của hồ sơ hiện tại dùng tổng điểm tích lũy thật trên thiết bị; điểm của bốn người mẫu là số minh họa. `vule` là danh tính mặc định của hồ sơ trải nghiệm, không được dùng thay tên một tài khoản thật đã đăng nhập.
+- Tiểu sử, bài viết/hội thoại mẫu và avatar minh họa là dữ liệu giao diện. Bài viết và tin nhắn người dùng tạo vẫn lưu cục bộ; chưa có gửi giữa điện thoại của các thành viên.
+- Tài khoản local giữ kiểm tra email/mật khẩu, PBKDF2/salt, khôi phục và PIN. Tài khoản Google tách theo `sub`, không tự gộp theo email; mật khẩu do Google quản lý, PIN local chưa bật cho Google.
+- Giữ ba trò chơi, quy tắc cộng điểm, phần thưởng minh họa, hoạt động, sổ tay, tin tức, thông báo cục bộ, ảnh và ghi âm. Trò chơi chưa có multiplayer qua mạng; phiếu quà chưa kết nối nhà cung cấp thật.
+- Giữ icon thùng Figma và nút quét trắng/khung đen với đường lõm, khoảng đệm safe area cho thẻ và nút chỉ đường.
 
-- Cần tạo/cài development build iOS bằng tài khoản Expo/Apple của người dùng rồi thử consent/redirect Google thật. Chưa tạo IPA hay đăng nhập Apple Developer trong đợt này. Hướng dẫn thao tác đã có trong repository.
-- Nguồn Overpass trước đó đã từ chối IP môi trường kiểm tra; đợt này không gọi lại hoặc đổi host để vượt chặn. Dữ liệu OSM thực tế vẫn phụ thuộc khu vực/mạng/dịch vụ; ảnh nền và kết quả địa điểm là hai nguồn độc lập.
-- Chưa kiểm tra camera, micro, quyền GPS, background notification hay lifecycle native bằng máy thật trong đợt này.
-- Hồ sơ và nội dung GreenSteps vẫn lưu trên thiết bị, cả khi dùng Google. Endpoint xác minh Google chưa phải máy chủ đồng bộ hay cơ chế bảo vệ toàn bộ API Gemini; triển khai công khai cần backend/HTTPS/xác thực theo phạm vi sử dụng.
-- Đợt này không gọi lại Gemini thật; kết quả gọi Google AI thật thuộc nghiệm thu 1.2. Khóa Gemini không thuộc mã bàn giao, tiếp tục đọc từ `.env.local` phía máy chủ.
+## 4. Kiểm chứng nguồn tích hợp 1.4.0
+
+| Nhóm | Kết quả đã ghi nhận |
+| --- | --- |
+| Toàn bộ kiểm tra tự động | `npm test` đạt **110 Node tests**, cùng các cổng kiểm tra syntax, native import, database, trò chơi và xác thực. |
+| Server nhận diện | Trong bộ kiểm tra có **8 nhóm scan**: ảnh và giới hạn, cấu trúc multimodal/model/khóa, JSON đầu ra, ảnh chưa rõ, lỗi nhà cung cấp, hủy/deadline, HTTP/CORS/body limit/rate limit và upload chậm. |
+| Client/chuẩn bị ảnh | Có **10 nhóm**: ảnh JPEG có giới hạn, ưu tiên Gemini, kết quả chưa rõ, model thật đăng ký, điều kiện dự phòng, phản hồi sai, hủy/timeout, chuẩn bị ảnh và dọn cache. |
+| Hồi quy server liên quan | 7 nhóm gateway Gemini và 7 nhóm Google server đạt; giới hạn body chat/auth và xác minh Google được giữ. Các nhóm này nằm trong tổng kiểm tra ở trên. |
+| Xuất bundle | Nguồn cuối xuất **Android, iOS và web thành công**. Đây là kết quả xuất bundle, không phải APK/IPA đã ký. |
+| Giao diện Chromium | Đã kiểm tra ở **375 × 667** và **390 × 844**: Google mở hướng dẫn/link/đóng; điểm tích lũy và số dư tách đúng; xếp hạng, Giới thiệu và popup dùng cùng hồ sơ; tên thùng đã lưu trước đây được làm mới. |
+| Luồng quét trên Chromium | Chọn ảnh chưa upload; nhấn Quét mới chuẩn bị JPEG thật và gọi endpoint thử nghiệm trả fixture. Sửa nhựa thành hữu cơ, xác nhận cộng 5 điểm một lần, xem lại ảnh/vật liệu/khối lượng; tổng điểm 264 → 269 nhất quán. Đã kiểm tra `uncertain`, `not_waste`, lỗi/thử lại, hủy/bỏ phản hồi muộn, chọn thủ công và lịch sử sau tải lại. |
+| Một lượt Gemini thật | Dùng ảnh chai nhựa đi kèm dự án, model **`gemini-3.5-flash-lite`** trả `identified`, **Chai nước nhựa**, `plastic`, `high` trong khoảng **14,2 giây**. Chỉ là một kiểm tra kết nối và cấu trúc/kết quả cụ thể; chưa đo độ chính xác trên tập ảnh rác. |
+
+Test tự động dùng ảnh tổng hợp và upstream/runtime mô phỏng để kiểm tra logic, giới hạn, timeout, hủy và điều kiện dự phòng. Kiểm tra luồng giao diện dùng phản hồi fixture để tái hiện các trạng thái. Lượt Gemini thật được chạy riêng; không dùng một ảnh thành công để tuyên bố accuracy hoặc khả năng hoạt động trên mọi thiết bị.
+
+Kiểm tra phiên bản SDK trực tuyến của Expo bị timeout qua proxy môi trường; kiểm tra offline theo SDK đã cài báo phụ thuộc đang phù hợp. Kết quả offline không xác minh được danh sách phiên bản mới nhất từ Expo.
+
+Camera, quyền ảnh và các hành vi native trên iPhone thật, cũng như consent/redirect đăng nhập Google thật, **chưa được nghiệm thu trên thiết bị người dùng**. Các kiểm tra browser và bundle không thay thế bước này.
+
+## 5. Phạm vi còn cần kiểm chứng hoặc tích hợp thật
+
+- Chưa có file model đã train và runtime thực tế của người dùng. Cần model, labels và mô tả preprocessing/output để kết nối; không coi callback dự phòng là một mô hình đã hoạt động.
+- Chưa có benchmark nhận diện rác thực tế, đo accuracy hay xác nhận hoạt động trên mọi loại ảnh/máy ảnh. Các trường hợp ngoài 7 nhóm, ảnh lẫn nhiều vật và ảnh mờ vẫn cần người dùng kiểm tra.
+- Camera, quyền ảnh, GPS, micro, lifecycle native và thông báo nền cần kiểm tra trên thiết bị thật. Export JavaScript/Hermes bundle không phải APK/IPA đã ký.
+- Chưa tạo IPA hoặc đăng nhập Apple Developer; cần cài development build iOS và nghiệm thu consent/redirect Google thật bằng tài khoản/thiết bị người dùng.
+- Nguồn Overpass từng từ chối IP môi trường kiểm tra; không đổi host để vượt chặn. Tốc độ và dữ liệu OSM thực tế phụ thuộc mạng/khu vực/dịch vụ; lớp địa điểm minh họa không thay thế kết quả OSM.
+- Gateway là máy chủ phát triển, có kiểm tra dữ liệu, CORS và giới hạn lượt gọi; chưa có hệ thống session/cloud bảo vệ toàn bộ API hoặc đồng bộ dữ liệu cộng đồng. Triển khai công khai cần gateway HTTPS và lớp xác thực phù hợp.
+- Khóa Gemini tiếp tục đọc từ `.env.local` riêng phía máy chủ, không nằm trong GitHub hay app bundle. Cấu hình đã điền trước vẫn dùng được; cập nhật bằng `npm ci` rồi `npm start -- --clear` theo [README](README.md).

@@ -52,6 +52,8 @@ Tất cả địa điểm riêng, điểm đã lưu, ghi nhận và ghi chú thu
 
 `src/data/sampleBins.js` chứa 40 điểm có ID ổn định, `source: demo`, `sample: true`, `verified: false`. Trong đó 12 quanh VKU, 16 khu Ngũ Hành Sơn khác và 12 khu đô thị Đà Nẵng khác. Vị trí/giờ/vật liệu được gắn nhãn minh họa, không xác nhận khả năng bỏ rác thực tế; không tạo mẫu nhận pin hay điện tử. Đây là lớp dữ liệu được yêu cầu riêng, không được dùng thay một phản hồi OSM lỗi hoặc trống.
 
+Tên hiển thị dùng loại địa điểm và tên đường/khu vực, chẳng hạn **Thùng rác VKU – Trần Đại Nghĩa**, **Thùng rác Bạch Đằng**, **Thùng tái chế Khuê Mỹ** và **Điểm thu gom Nguyễn Văn Linh**. Không gắn tiền tố “Thùng mẫu” hoặc số thứ tự VKU vào tên. Nhãn nguồn minh họa và tình trạng chưa xác minh nằm ở thông tin địa điểm; ID giữ nguyên để bảo toàn điểm đã lưu, điểm dừng và ghi nhận riêng. Snapshot có tên cũ được cập nhật khi hiển thị; tên đã tự sửa và các trường khác được giữ nguyên, không cần xóa dữ liệu app.
+
 Các nút vùng chỉ di chuyển bản đồ, không coi tọa độ VKU là vị trí GPS của người dùng. Lớp mẫu hiện ngay khi mở màn hình, có thể tắt và lưu tùy chọn theo hồ sơ. Không tự chép 40 điểm vào dữ liệu cá nhân; chỉ lưu snapshot khi người dùng bấm lưu. Mục Đã lưu vẫn xem các điểm mẫu đã lưu dù lớp mẫu bị tắt.
 
 ### Chọn tọa độ và thời gian chờ

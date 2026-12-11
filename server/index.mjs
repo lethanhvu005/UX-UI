@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { ApiError, DEFAULT_MODEL, generateReply } from './gemini.mjs';
 import { createGoogleVerifier, googleConfigurationReady, GOOGLE_CLIENTS } from './google.mjs';
+import { recognizeScan, SCAN_BODY_LIMIT } from './scan.mjs';
 
 export const BODY_LIMIT = 128 * 1024;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,21 +34,45 @@ function send(res, status, value, origin) {
   res.end(JSON.stringify(value));
 }
 
-async function readJson(req) {
+async function readJson(req, { limit = BODY_LIMIT, timeoutMs = 15000, signal, limitCode = 'INVALID_REQUEST' } = {}) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new ApiError(415, 'INVALID_REQUEST', 'Yêu cầu phải có định dạng JSON.');
-  if (Number(req.headers['content-length']) > BODY_LIMIT) throw new ApiError(413, 'INVALID_REQUEST', 'Nội dung gửi lên quá dài.');
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > BODY_LIMIT) throw new ApiError(413, 'INVALID_REQUEST', 'Nội dung gửi lên quá dài.');
-    chunks.push(chunk);
-  }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw new ApiError(400, 'INVALID_REQUEST', 'Dữ liệu gửi lên không phải JSON hợp lệ.'); }
+  if (Number(req.headers['content-length']) > limit) throw new ApiError(413, limitCode, 'Nội dung gửi lên quá dài.');
+  if (signal?.aborted || req.aborted) throw new ApiError(499, 'CANCELLED', 'Yêu cầu đã dừng.');
+  return new Promise((resolve, reject) => {
+    let size = 0, settled = false;
+    const chunks = [];
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      req.removeListener('error', onError);
+      signal?.removeEventListener('abort', onAbort);
+      if (error) { req.pause(); reject(error); }
+      else resolve(value);
+    };
+    const onData = chunk => {
+      size += chunk.length;
+      if (size > limit) { finish(new ApiError(413, limitCode, 'Nội dung gửi lên quá dài.')); return; }
+      chunks.push(chunk);
+    };
+    const onEnd = () => {
+      try { finish(null, JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { finish(new ApiError(400, 'INVALID_REQUEST', 'Dữ liệu gửi lên không phải JSON hợp lệ.')); }
+    };
+    const onError = () => finish(new ApiError(400, 'INVALID_REQUEST', 'Chưa đọc được nội dung yêu cầu.'));
+    const onAbort = () => finish(new ApiError(499, 'CANCELLED', 'Yêu cầu đã dừng.'));
+    const timer = setTimeout(() => finish(new ApiError(408, 'TIMEOUT', 'Tải nội dung lên quá lâu. Hãy thử lại.')), Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 15000);
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('error', onError);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
 }
 
-export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000 } = {}) {
+export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000 } = {}) {
   const verifyGoogle = googleVerifier || createGoogleVerifier({ webClientId: googleWebClientId, iosClientId: googleIosClientId, timeoutMs: googleTimeoutMs });
   const rateWindows = new Map();
   let concurrent = 0;
@@ -59,8 +84,8 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
       res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
       return res.end();
     }
-    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.3.1', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId) }, origin);
-    if (req.method !== 'POST' || !['/api/chat', '/api/auth/google'].includes(pathname)) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Đường dẫn không tồn tại.' } }, origin);
+    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.4.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId) }, origin);
+    if (req.method !== 'POST' || !['/api/chat', '/api/auth/google', '/api/scan'].includes(pathname)) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Đường dẫn không tồn tại.' } }, origin);
     const now = Date.now();
     for (const [key, window] of rateWindows) if (window.until <= now) rateWindows.delete(key);
     const ip = `${pathname}:${req.socket.remoteAddress ?? 'unknown'}`;
@@ -74,13 +99,22 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
     req.once('aborted', cancel);
     res.once('close', cancel);
     try {
-      const body = await readJson(req);
+      const scanning = pathname === '/api/scan';
+      const body = await readJson(req, { limit: scanning ? SCAN_BODY_LIMIT : BODY_LIMIT, timeoutMs: bodyTimeoutMs, signal: abort.signal, limitCode: scanning ? 'IMAGE_TOO_LARGE' : 'INVALID_REQUEST' });
       const reply = pathname === '/api/auth/google'
         ? await verifyGoogle(body, { signal: abort.signal })
-        : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
+        : scanning
+          ? await recognizeScan(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal })
+          : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
+      if (abort.signal.aborted) return;
       send(res, 200, reply, origin);
     } catch (error) {
       const issue = error instanceof ApiError ? error : new ApiError(500, 'UPSTREAM_UNAVAILABLE', 'Máy chủ chưa xử lý được yêu cầu. Hãy thử lại.');
+      if (!req.complete && !res.headersSent) {
+        // Finish the error response, then close a partial/oversized upload.
+        res.setHeader('Connection', 'close');
+        res.once('finish', () => req.destroy());
+      }
       send(res, issue.status, { error: { code: issue.code, message: issue.message, ...(issue.retryAfter ? { retryAfter: issue.retryAfter } : {}) } }, origin);
     } finally {
       concurrent--;

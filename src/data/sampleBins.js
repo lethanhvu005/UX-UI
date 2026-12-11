@@ -17,11 +17,18 @@ export const MAP_SAMPLE_REGIONS = Object.freeze([
 
 const materialLabels = Object.fromEntries(BIN_MATERIALS.map(item => [item.id, item.label]));
 const materialCategories = { paper: 'recycle', plastic: 'recycle', glass: 'recycle', metal: 'recycle', organic: 'organic', textiles: 'reuse', general: 'general' };
+const namePrefixes = {
+  litter_bin: 'Thùng rác',
+  recycling_container: 'Thùng tái chế',
+  recycling_centre: 'Điểm tái chế',
+  waste_disposal: 'Điểm tập kết rác',
+  collection_point: 'Điểm thu gom',
+};
 
 function sampleBin(id, area, title, locality, latitude, longitude, kind, materialIds) {
   return Object.freeze({
     id: `demo-bin-${id}`, source: 'demo', sample: true, demoArea: area,
-    name: `Thùng mẫu ${title}`,
+    name: `${namePrefixes[kind]} ${title}`,
     addr: `Vị trí minh họa ${locality}, Đà Nẵng`,
     coords: Object.freeze({ latitude, longitude }), kind,
     materialIds: Object.freeze([...materialIds]),
@@ -86,7 +93,7 @@ const neighborhoodPoints = [
 
 export const DA_NANG_SAMPLE_BINS = Object.freeze([
   ...vkuOffsets.map(([id, title, latitudeOffset, longitudeOffset, kind, materials]) => sampleBin(
-    `vku-${id}`, 'vku', `VKU ${id} · ${title}`, 'gần VKU, 470 Trần Đại Nghĩa, Ngũ Hành Sơn',
+    `vku-${id}`, 'vku', `VKU – ${title}`, 'gần VKU, 470 Trần Đại Nghĩa, Ngũ Hành Sơn',
     Number((VKU_ANCHOR.latitude + latitudeOffset).toFixed(6)), Number((VKU_ANCHOR.longitude + longitudeOffset).toFixed(6)), kind, materials,
   )),
   ...neighborhoodPoints.map(([id, area, title, latitude, longitude, kind, materials]) => sampleBin(
@@ -94,3 +101,17 @@ export const DA_NANG_SAMPLE_BINS = Object.freeze([
     latitude, longitude, kind, materials,
   )),
 ]);
+
+const namesById = new Map(DA_NANG_SAMPLE_BINS.map(place => [place.id, place.name]));
+const legacyNamesById = new Map([
+  ...vkuOffsets.map(([id, title]) => [`demo-bin-vku-${id}`, `Thùng mẫu VKU ${id} · ${title}`]),
+  ...neighborhoodPoints.map(([id, , title]) => [`demo-bin-${id}`, `Thùng mẫu ${title}`]),
+]);
+
+// Saved places and route stops keep snapshots. Refresh only an untouched legacy
+// title; preserve every other field and any name the user has customized.
+export function refreshSampleBinName(place) {
+  const name = namesById.get(place?.id);
+  if (!name || place.source !== 'demo' || place.sample !== true || place.name !== legacyNamesById.get(place.id)) return place;
+  return { ...place, name };
+}

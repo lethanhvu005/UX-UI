@@ -201,14 +201,14 @@ export function Achievements() {
           <View style={st.achTrack}><View style={{ width: `${Math.min(100, (store.total % 200) / 2)}%`, height: '100%', borderRadius: z(15), backgroundColor: '#2e7d32' }} /></View>
         </View>
         <Txt s={14} w="700" c={C.greenDark} center style={{ marginTop: z(18) }}>Bảng xếp hạng minh họa · 5 thành viên</Txt>
-        <Txt s={11} c={C.greenDark} center style={{ marginTop: z(7), marginHorizontal: z(25), lineHeight: z(16) }}>{localDemoPoints ? 'Điểm của vule là tổng tích lũy trong bản trải nghiệm. Điểm của các hồ sơ còn lại là minh họa.' : 'Ảnh, giới thiệu và điểm của nhóm là dữ liệu minh họa.'}</Txt>
+        <Txt s={11} c={C.greenDark} center style={{ marginTop: z(7), marginHorizontal: z(25), lineHeight: z(16) }}>{localDemoPoints ? 'Tên, ảnh và điểm của bạn lấy từ hồ sơ hiện tại. Xếp hạng dùng tổng điểm tích lũy; điểm của các thành viên khác là minh họa.' : 'Ảnh, giới thiệu và điểm của nhóm là dữ liệu minh họa.'}</Txt>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: z(30), marginTop: z(20) }}>
           {podium.map((member, i) => (
             <Press key={member.id} label={`Hạng ${member.rank}: ${member.name}, ${member.points} điểm`} onPress={() => setSelectedMember(member)} style={{ alignItems: 'center' }}>
               {i === 1 && <Txt s={22} style={{ marginBottom: z(-4) }}>👑</Txt>}
               <View style={[st.podium, i === 1 && { marginTop: 0 }, i !== 1 && { marginTop: z(26) }]}>
                 <Img name={member.avatar} style={{ width: z(80), height: z(80), borderRadius: z(40) }} />
-                <Txt s={14} w="600" center style={{ marginTop: z(10) }}>{member.name}</Txt>
+                <Txt s={14} w="600" center numberOfLines={2} style={{ marginTop: z(10), maxWidth: '100%' }}>{member.name}{member.isCurrentUser ? ' (Bạn)' : ''}</Txt>
                 <Txt s={14} style={{ marginTop: z(10) }}>{member.points} 🍃</Txt>
                 <Txt s={10} c={C.greenDark} style={{ marginTop: z(4) }}>Hạng {member.rank}</Txt>
               </View>
@@ -220,7 +220,7 @@ export function Achievements() {
             <Press key={member.id} label={`Hạng ${member.rank}: ${member.name}, ${member.points} điểm`} onPress={() => setSelectedMember(member)} style={st.boardRow}>
               <Txt s={15} w="700" style={{ width: z(30) }}>{member.rank}</Txt>
               <Img name={member.avatar} style={{ width: z(42), height: z(42), borderRadius: z(21) }} />
-              <Txt s={14} w="600" style={{ flex: 1, marginLeft: z(14) }}>{member.name}</Txt>
+              <Txt s={14} w="600" style={{ flex: 1, marginLeft: z(14) }}>{member.name}{member.isCurrentUser ? ' (Bạn)' : ''}</Txt>
               <Txt s={14}>{member.points} 🍃</Txt>
             </Press>
           ))}

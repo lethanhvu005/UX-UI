@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DA_NANG_SAMPLE_BINS, MAP_SAMPLE_REGIONS } from '../src/data/sampleBins.js';
+import { DA_NANG_SAMPLE_BINS, MAP_SAMPLE_REGIONS, refreshSampleBinName } from '../src/data/sampleBins.js';
 import { BIN_KINDS, BIN_MATERIALS, filterBinPlaces } from '../src/services/binCatalog.js';
 import { distanceMeters, validCoordinates } from '../src/services/places.js';
 import { createProfile, mergeProfile, migrateEnvelope } from '../src/data/state.js';
@@ -11,13 +11,14 @@ const vku = MAP_SAMPLE_REGIONS.find(region => region.id === 'vku').viewport;
 test('Forty stable sample records have unique IDs and valid illustrative Da Nang coordinates', async () => {
   assert.equal(bins.length, 40);
   assert.equal(new Set(bins.map(bin => bin.id)).size, bins.length);
+  assert.equal(new Set(bins.map(bin => bin.name)).size, bins.length);
   assert.equal(new Set(bins.map(bin => `${bin.coords.latitude},${bin.coords.longitude}`)).size, bins.length);
   for (const bin of bins) {
     assert.match(bin.id, /^demo-bin-(?:vku|nhs|dn)-\d{2}$/);
     assert.ok(validCoordinates(bin.coords));
     assert.ok(bin.coords.latitude >= 15.95 && bin.coords.latitude <= 16.13, bin.id);
     assert.ok(bin.coords.longitude >= 108.13 && bin.coords.longitude <= 108.29, bin.id);
-    assert.match(bin.name, /^Thùng mẫu /);
+    assert.doesNotMatch(bin.name, /mẫu|demo|VKU\s+\d{2}/i);
     assert.match(bin.addr, /Vị trí minh họa.*Đà Nẵng/);
   }
   const reloaded = await import('../src/data/sampleBins.js?stable-record-check');
@@ -106,7 +107,7 @@ test('Quick regions and records remain immutable when filtered or annotated', ()
   assert.ok(Object.isFrozen(bins) && Object.isFrozen(bins[0]) && Object.isFrozen(bins[0].coords));
 });
 
-test('Sample bins remain a separate display layer and are not automatically copied into user profiles', () => {
+test('Sample bins remain separate from profiles and saved snapshots refresh only untouched legacy names', () => {
   for (const demo of [false, true]) {
     const profile = createProfile({ id: 'account-test', name: 'Người thử' }, demo);
     assert.deepEqual(profile.customPlaces, []);
@@ -120,4 +121,21 @@ test('Sample bins remain a separate display layer and are not automatically copi
   const envelope = migrateEnvelope(null);
   assert.equal(JSON.stringify(envelope).includes('demo-bin-'), false);
   assert.deepEqual(envelope.guest.customPlaces, []);
+
+  const oldSaved = {
+    ...bins[0], name: 'Thùng mẫu VKU 01 · Trần Đại Nghĩa',
+    note: 'Ghi chú đã lưu', coords: { latitude: 15.97569, longitude: 108.25351 },
+  };
+  const refreshed = refreshSampleBinName(oldSaved);
+  assert.equal(refreshed.name, 'Thùng rác VKU – Trần Đại Nghĩa');
+  assert.deepEqual({ ...refreshed, name: oldSaved.name }, oldSaved);
+  assert.equal(oldSaved.name, 'Thùng mẫu VKU 01 · Trần Đại Nghĩa');
+  const oldStop = { ...bins.find(bin => bin.id === 'demo-bin-dn-02'), name: 'Thùng mẫu Bạch Đằng' };
+  assert.equal(refreshSampleBinName(oldStop).name, 'Thùng rác Bạch Đằng');
+  for (const unchanged of [
+    { ...oldSaved, name: 'Điểm quen của tôi' },
+    { ...oldSaved, source: 'custom', sample: false },
+    { ...oldSaved, id: 'place-owned' },
+    bins[0],
+  ]) assert.equal(refreshSampleBinName(unchanged), unchanged);
 });

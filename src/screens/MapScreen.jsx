@@ -6,7 +6,7 @@ import { Btn, Icon, Overlay, Press, Screen, Txt, useBottomNavPadding } from '../
 import { useNav, useStore } from '../nav';
 import { RecyclingMap } from '../components/RecyclingMap';
 import { MapPointPicker } from '../components/MapPointPicker';
-import { DA_NANG_SAMPLE_BINS, MAP_SAMPLE_REGIONS } from '../data/sampleBins';
+import { DA_NANG_SAMPLE_BINS, MAP_SAMPLE_REGIONS, refreshSampleBinName } from '../data/sampleBins';
 import { BinIcon } from '../components/BinIcon';
 import { BinChoice, BinFilters, BinLegend, BinObservationEditor, ObservationBadge, materialSummary } from '../components/BinExplorerTools';
 import { BIN_KINDS, BIN_MATERIALS, filterBinPlaces, getPlaceKind, getPlaceMaterialIds } from '../services/binCatalog';
@@ -57,7 +57,7 @@ export function MapScreen() {
   const savedIds=preferences.savedPlaceIds??[];
   const travelMode=TRAVEL_MODES.some(m=>m.id===preferences.mode)?preferences.mode:'driving';
   const legacy=SAMPLE_PLACES.filter(p=>savedIds.includes(p.id)||(preferences.stops??[]).includes(p.id));
-  const allPlaces=unique([...DA_NANG_SAMPLE_BINS,...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy]);
+  const allPlaces=unique([...DA_NANG_SAMPLE_BINS,...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy]).map(refreshSampleBinName);
   const observations=store.binObservations??{};
   const distanceBasis=origin?(originSource==='gps'?'Vị trí của bạn':'Điểm xuất phát'):'Tâm bản đồ';
   const selectedPlace=allPlaces.find(p=>p.id===selected?.id)??selected;
