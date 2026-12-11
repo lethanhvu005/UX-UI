@@ -4,7 +4,8 @@ import { loadAppState, saveAppState } from './database';
 import { createProfile, mergeProfile, migrateEnvelope } from './data/state';
 import { GIFTS } from './data/content';
 import { checkIn, claimReward, redeem, saveScan } from './services/progress';
-import { createAccount, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail } from './services/auth';
+import { createAccount, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, findLocalAccount, googleAccountId, createGoogleAccount } from './services/auth';
+import { signInWithGoogle, signOutGoogle } from './services/googleSignIn';
 
 const NavContext = createContext(null);
 export const useNav = () => useContext(NavContext);
@@ -48,19 +49,38 @@ export function StoreProvider({ children }) {
   const attempts = useRef({});
   const mounted = useRef(true);
 
-  const persist = useCallback(next => {
-    const snapshot = { ...next, activeAccountId: next.rememberSession ? next.activeAccountId : null };
-    const task = writes.current.catch(() => {}).then(() => saveAppState(snapshot));
+  const persist = useCallback((next, { assertCurrent, onCommitted } = {}) => {
+    const snapshot = value => ({ ...value, activeAccountId: value.rememberSession ? value.activeAccountId : null });
+    const task = writes.current.catch(() => {}).then(async () => {
+      assertCurrent?.();
+      await saveAppState(snapshot(next));
+      if (assertCurrent) {
+        try { assertCurrent(); }
+        catch (error) {
+          // A cancelled sign-in must not survive a restart. Restore the latest
+          // published envelope inside this same queue task; later queued writes
+          // still run after the restoration and therefore cannot be overwritten.
+          try { await saveAppState(snapshot(ref.current)); }
+          catch {
+            const restoreError = new Error('Phiên đăng nhập đã dừng nhưng chưa hoàn tất khôi phục dữ liệu lưu. Giữ ứng dụng mở và thử lưu lại.');
+            restoreError.code = 'STORAGE_RESTORE_FAILED'; throw restoreError;
+          }
+          throw error;
+        }
+      }
+      onCommitted?.();
+    });
     writes.current = task;
-    task.then(() => { if (mounted.current) setStorageError(''); }).catch(() => { if (mounted.current) setStorageError('Chưa lưu được thay đổi. Giữ ứng dụng mở và thử lưu lại.'); });
+    task.then(() => { if (mounted.current) setStorageError(''); }).catch(error => { if (mounted.current && error.code !== 'CANCELLED') setStorageError('Chưa lưu được thay đổi. Giữ ứng dụng mở và thử lưu lại.'); });
     return task;
   }, []);
   const commit = useCallback(next => { ref.current = next; setEnvelope(next); return persist(next); }, [persist]);
   // Credentials are published only once the durable write succeeds. A failed
   // registration/recovery must not install an undisclosed recovery secret.
-  const commitAuth = useCallback(async next => {
-    await persist(next);
-    ref.current = next; setEnvelope(next);
+  const commitAuth = useCallback(async (next, assertCurrent, onCommitted) => {
+    await persist(next, { assertCurrent, onCommitted: () => {
+      ref.current = next; setEnvelope(next); onCommitted?.();
+    } });
   }, [persist]);
   const hydrate = useCallback(async () => {
     setReadError('');
@@ -123,11 +143,11 @@ export function StoreProvider({ children }) {
     if (authBusy.current) return { ok: false, message: 'Đang xử lý, vui lòng đợi một chút.' };
     authBusy.current = true;
     try { return await callback(); }
-    catch (error) { return { ok: false, message: error.message || 'Không hoàn tất được yêu cầu. Hãy thử lại.' }; }
+    catch (error) { return { ok: false, code: error.code, cancelled: error.code === 'CANCELLED', message: error.message || 'Không hoàn tất được yêu cầu. Hãy thử lại.' }; }
     finally { authBusy.current = false; }
   }, []);
   const registerAccount = useCallback(input => withAuth(async () => {
-    if (Object.values(ref.current.accounts).some(a => a.email === normalizeEmail(input.email))) throw new Error('Email này đã có tài khoản trên thiết bị. Hãy đăng nhập.');
+    if (findLocalAccount(ref.current.accounts, input.email)) throw new Error('Email này đã có tài khoản bằng mật khẩu trên thiết bị. Hãy đăng nhập.');
     const { account, recoveryCode } = await createAccount(input);
     const env = ref.current;
     await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: account }, profiles: { ...env.profiles, [account.id]: createProfile(account) } });
@@ -137,16 +157,39 @@ export function StoreProvider({ children }) {
     const email = normalizeEmail(input.email);
     const rate = attempts.current[email];
     if (rate?.until > Date.now()) throw new Error('Bạn nhập sai nhiều lần. Vui lòng thử lại sau một phút.');
-    const account = Object.values(ref.current.accounts).find(a => a.email === email);
+    const account = findLocalAccount(ref.current.accounts, email);
     if (!account || !await verifyPassword(account, input.password)) {
       const count = (rate?.count ?? 0) + 1; attempts.current[email] = { count, until: count >= 5 ? Date.now() + 60000 : 0 };
       throw new Error('Email hoặc mật khẩu chưa đúng. Tài khoản được lưu riêng trên thiết bị này.');
     }
     delete attempts.current[email];
-    const signed = { ...account, loginHistory: [{ at: new Date().toISOString(), platform: Platform.OS }, ...(account.loginHistory ?? [])].slice(0, 50) };
+    const signed = { ...account, loginHistory: [{ at: new Date().toISOString(), platform: Platform.OS, provider: 'local' }, ...(account.loginHistory ?? [])].slice(0, 50) };
     await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [account.id]: signed }, activeAccountId: account.id, rememberSession: !!input.remember, hasOnboarded: true });
     epoch.current++; session.current = 'account'; setSessionKind('account'); setLocked(false);
     return { ok: true, account: publicAccount(signed) };
+  }), [withAuth, commitAuth]);
+  const loginGoogle = useCallback((input = {}) => withAuth(async () => {
+    const requestedEpoch = epoch.current;
+    const assertCurrent = () => {
+      if (epoch.current !== requestedEpoch || input.signal?.aborted) {
+        const error = new Error('Đã dừng đăng nhập Google vì phiên làm việc đã thay đổi.'); error.code = 'CANCELLED'; throw error;
+      }
+    };
+    const identity = await signInWithGoogle({ signal: input.signal });
+    assertCurrent();
+    const env = ref.current;
+    const id = googleAccountId(identity.sub);
+    const account = createGoogleAccount(identity, env.accounts[id], { platform: Platform.OS });
+    const previous = env.profiles[id];
+    const profile = previous || createProfile(account);
+    // Provider identity and verified email can change at Google; user-edited
+    // name/avatar and all private GreenSteps history remain on their own profile.
+    const nextProfile = { ...profile, user: { ...profile.user, id, email: account.email,
+      ...(previous ? {} : { name: account.name, avatar: identity.picture || profile.user.avatar, birth: '', country: '' }) } };
+    await commitAuth({ ...env, accounts: { ...env.accounts, [id]: account }, profiles: { ...env.profiles, [id]: nextProfile }, activeAccountId: id, rememberSession: input.remember !== false, hasOnboarded: true }, assertCurrent, () => {
+      epoch.current++; session.current = 'account'; setSessionKind('account'); setLocked(false);
+    });
+    return { ok: true, account: publicAccount(account) };
   }), [withAuth, commitAuth]);
   const enterDemo = useCallback(async () => {
     epoch.current++; session.current = 'demo'; setSessionKind('demo'); setLocked(false);
@@ -154,12 +197,17 @@ export function StoreProvider({ children }) {
     return { ok: true };
   }, [commit]);
   const logout = useCallback(async () => {
+    const google = accountProvider(ref.current.accounts[ref.current.activeAccountId]) === 'google';
     epoch.current++; session.current = null; setSessionKind(null); setLocked(false);
+    const logoutEpoch = epoch.current;
+    const cleanup = google ? signOutGoogle({ isCurrent: () => epoch.current === logoutEpoch }) : Promise.resolve();
     await commit({ ...ref.current, activeAccountId: null, rememberSession: false }).catch(() => {});
+    await cleanup;
     return { ok: true };
   }, [commit]);
   const resetAccountPassword = useCallback(input => withAuth(async () => {
-    const account = Object.values(ref.current.accounts).find(a => a.email === normalizeEmail(input.email));
+    const account = findLocalAccount(ref.current.accounts, input.email);
+    if (!account && Object.values(ref.current.accounts).some(a => accountProvider(a) === 'google' && a.email === normalizeEmail(input.email))) throw new Error('Tài khoản này đăng nhập bằng Google. Hãy khôi phục mật khẩu trong tài khoản Google của bạn.');
     const { account: changed, recoveryCode } = await recoverAccount(account, input.recoveryCode, input.password);
     await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } });
     return { ok: true, recoveryCode };
@@ -172,7 +220,7 @@ export function StoreProvider({ children }) {
   }), [commitAuth, withAuth]);
   const updateProfile = useCallback(input => withAuth(async () => {
     const name = String(input.name ?? '').trim(); const email = normalizeEmail(input.email);
-    if (!name || name.length > 60 || !validEmail(email)) throw new Error('Kiểm tra lại tên và email của bạn.');
+    if (!name || name.length > 60 || (!validEmail(email) && !(session.current === 'demo' && email === ''))) throw new Error('Kiểm tra lại tên và email của bạn.');
     const env = ref.current; const account = env.accounts[env.activeAccountId];
     if (account && email !== account.email) throw new Error('Email đăng nhập được giữ nguyên. Bạn có thể sửa tên, ảnh và thông tin khác.');
     const safe = { ...input, name, email }; delete safe.pass; delete safe.password; delete safe.id;
@@ -200,7 +248,7 @@ export function StoreProvider({ children }) {
   const scoped = fn => (...args) => binding === epoch.current && !authBusy.current
     ? fn(...args)
     : Promise.resolve({ok:false,reason:'Phiên đăng nhập đã thay đổi. Vui lòng mở lại màn hình.',message:'Phiên đăng nhập đã thay đổi.'});
-  const value = { ...profile, account: sessionKind === 'account' ? publicAccount(envelope.accounts[envelope.activeAccountId]) : null, sessionKind, locked, hasOnboarded: envelope.hasOnboarded, storageError, update: scoped(update), claimPoints: scoped(claimPoints), recordScan: scoped(recordScan), checkin: scoped(checkin), redeemGift: scoped(redeemGift), addPoints: scoped(addPoints), toggleFavorite: scoped(toggleFavorite), registerAccount, loginAccount, resetAccountPassword, enterDemo, logout, changePassword, updateProfile, setPasscode, unlock, finishOnboarding, retrySave: () => persist(ref.current).catch(() => {}), ready };
+  const value = { ...profile, account: sessionKind === 'account' ? publicAccount(envelope.accounts[envelope.activeAccountId]) : null, sessionKind, locked, hasOnboarded: envelope.hasOnboarded, storageError, update: scoped(update), claimPoints: scoped(claimPoints), recordScan: scoped(recordScan), checkin: scoped(checkin), redeemGift: scoped(redeemGift), addPoints: scoped(addPoints), toggleFavorite: scoped(toggleFavorite), registerAccount, loginAccount, loginGoogle, resetAccountPassword, enterDemo, logout, changePassword, updateProfile, setPasscode, unlock, finishOnboarding, retrySave: () => persist(ref.current).catch(() => {}), ready };
   if (!ready) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 28, backgroundColor: '#f5faf3' }}>{readError ? <><Text style={{ textAlign: 'center', color: '#9b3030', marginBottom: 16 }}>{readError}</Text><TouchableOpacity onPress={hydrate}><Text style={{ color: '#2e7d32', fontWeight: '700' }}>Thử lại</Text></TouchableOpacity></> : <ActivityIndicator color="#58b05c" accessibilityLabel="Đang đọc dữ liệu" />}</View>;
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

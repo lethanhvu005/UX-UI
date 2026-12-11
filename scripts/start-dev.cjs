@@ -53,7 +53,7 @@ async function main() {
   }
   const cli = path.join(path.dirname(require.resolve('expo/package.json')), 'bin', 'cli');
   const args = process.argv.slice(2);
-  launch([cli, 'start', ...(args.includes('--web') ? [] : ['--go']), ...args]);
+  launch([cli, 'start', ...(args.includes('--web') || args.includes('--dev-client') || args.includes('--go') ? [] : ['--go']), ...args]);
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stop(0));

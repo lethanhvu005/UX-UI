@@ -5,6 +5,8 @@ import { C, z, shadow } from '../theme';
 import { Icon, Img, Press, Screen, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
 import { ACTIVITIES } from '../data/content';
+import { DEMO_USERS } from '../data/demoUsers';
+import { DemoMemberSheet } from '../components/DemoMemberSheet';
 
 // Trang chủ (205:3852) — nội dung cuộn theo outline Figma.
 const CATS = [
@@ -23,6 +25,7 @@ export function Home() {
   const store = useStore();
   const [menu, setMenu] = useState(false);
   const [banner, setBanner] = useState(0);
+  const [member, setMember] = useState(null);
   const bannerW = W - z(39);
   return (
     <Screen active="home">
@@ -81,15 +84,15 @@ export function Home() {
           </ScrollView>
         </View>
 
-        {/* Banner Healing */}
+        {/* Banner GreenSteps */}
         <View>
           <FlatList data={BANNERS} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={b => b}
             snapToInterval={bannerW + z(15)} decelerationRate="fast" ItemSeparatorComponent={() => <View style={{ width: z(15) }} />}
             onMomentumScrollEnd={e => setBanner(Math.round(e.nativeEvent.contentOffset.x / (bannerW + z(15))))}
             renderItem={({ item }) => (
-              <Press label="Healing" onPress={() => nav.go('activity', { id: 'act3' })} style={{ width: bannerW, height: z(162), borderRadius: z(10), overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+              <Press label="GreenSteps" onPress={() => nav.go('activity', { id: 'act3' })} style={{ width: bannerW, height: z(162), borderRadius: z(10), overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
                 <Img name={item} style={StyleSheet.absoluteFill} />
-                <Txt s={25} w="800" c={C.white} style={st.tshadow}>H e a l i n g</Txt>
+                <Txt s={25} w="800" c={C.white} style={st.tshadow}>GreenSteps</Txt>
                 <Txt s={17} w="700" c={C.white} style={[st.tshadow, { marginTop: z(12) }]}>Bảo vệ môi trường - Kiến tạo tương lai</Txt>
               </Press>
             )} />
@@ -117,7 +120,7 @@ export function Home() {
             <Img name="home_image23" style={{ position: 'absolute', left: z(40), top: z(-30), width: z(154), height: z(232), transform: [{ rotate: '180deg' }] }} mode="contain" />
           </View>
           <View style={{ flex: 1, alignItems: 'center', paddingLeft: z(8) }}>
-            <Txt s={20} w="700" c={C.green} style={{ letterSpacing: 4 }}>Healing</Txt>
+            <Txt s={20} w="700" c={C.green} style={{ letterSpacing: 4 }}>GreenSteps</Txt>
             <Txt s={10} w="600" center style={{ marginTop: z(6) }}>Số liệu minh họa thiết kế · <Txt s={11} w="600" c="#4f81bc">rác thải</Txt> sinh hoạt đô thị <Txt s={11} w="600" c="#4f81bc">toàn cầu</Txt> hiện nay</Txt>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: z(8), justifyContent: 'center', marginTop: z(14), width: z(150) }}>
               {[['2.3B+', 'Tổng lượng rác toàn cầu'], ['19%+', 'Rác được tái chế'], ['300M+', 'Rác nhựa'], ['3.8B+', 'Dự báo 2050']].map(([v, l]) => (
@@ -136,15 +139,17 @@ export function Home() {
           <View style={{ width: z(48), height: z(4), borderRadius: 2, backgroundColor: C.green, marginTop: z(6) }} />
           <Txt s={18} w="600" center style={{ marginTop: z(16) }}>Cùng chung tay bảo vệ môi trường xanh cùng</Txt>
           <Txt s={18} w="800" c={C.greenText} style={{ marginTop: z(4), letterSpacing: 0.5 }}>GreenSteps</Txt>
-          <View style={{ height: z(200), width: '100%', marginTop: z(10) }}>
+          <View style={{ height: z(252), width: '100%', marginTop: z(10) }}>
             <Img name="home_image50" style={{ position: 'absolute', alignSelf: 'center', top: z(8), width: z(184), height: z(184) }} mode="contain" />
-            {[['Thu Phương', 0, 16], ['Mỹ Duyên', 0, 120], ['Quang Huy', 1, 16], ['Hoàng Bảo', 1, 120]].map(([n, side, top]) => (
-              <View key={n} style={[st.member, side ? { right: z(10) } : { left: z(10) }, { top: z(top) }]}>
-                <Img name="home_ellipse112" style={{ width: z(20), height: z(20), borderRadius: z(10) }} />
-                <Txt s={8} w="700">{n}</Txt>
-              </View>
-            ))}
+            {DEMO_USERS.map((member, index) => {
+              const position = index === 4 ? { alignSelf: 'center', top: z(198) } : { [index % 2 ? 'right' : 'left']: z(4), top: z(index < 2 ? 16 : 120) };
+              return <Press key={member.id} label={`Giới thiệu ${member.name}`} onPress={() => setMember(member)} style={[st.member, position]}>
+                <Img name={member.avatar} style={{ width: z(24), height: z(24), borderRadius: z(12) }} />
+                <Txt s={10} w="700">{member.name}</Txt>
+              </Press>;
+            })}
           </View>
+          <Txt s={10} c={C.grey} center>5 hồ sơ minh họa · Chạm để xem phần giới thiệu</Txt>
           <Txt s={12} w="500" center style={{ marginTop: z(6) }}>“Hành động nhỏ hôm nay - Môi trường xanh mai sau.”</Txt>
           <Txt s={14} w="300" center style={{ marginTop: z(10), lineHeight: z(18) }}>
             Mỗi việc làm đúng về rác thải đều góp phần giảm ô nhiễm, tái chế tài nguyên và bảo vệ sức khỏe cộng đồng. Chúng tôi mong muốn biến việc phân loại rác trở thành thói quen dễ dàng và thú vị cho tất cả mọi người.
@@ -157,6 +162,7 @@ export function Home() {
         <Img name="ic_recycle" style={{ width: z(32), height: z(32) }} mode="contain" />
       </Press>
       <SideMenu visible={menu} onClose={() => setMenu(false)} />
+      <DemoMemberSheet member={member} onClose={() => setMember(null)} />
     </Screen>
   );
 }
@@ -238,7 +244,7 @@ const st = StyleSheet.create({
   loveBtn: { position: 'absolute', right: z(6), top: z(6), width: z(20), height: z(20), borderRadius: z(10), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   footerImgWrap: { width: z(220), height: z(179), marginTop: z(30), borderTopRightRadius: z(100), borderBottomRightRadius: z(100), overflow: 'hidden', marginLeft: z(-12) },
   stat: { width: z(66), height: z(46), borderRadius: z(5), backgroundColor: 'rgba(165,214,167,0.77)', alignItems: 'center', justifyContent: 'center', padding: z(3) },
-  member: { position: 'absolute', width: z(70), height: z(46), borderRadius: z(5), backgroundColor: C.greenPale, alignItems: 'center', justifyContent: 'center', gap: z(2) },
+  member: { position: 'absolute', width: z(86), height: z(49), borderRadius: z(5), backgroundColor: C.greenPale, alignItems: 'center', justifyContent: 'center', gap: z(2) },
   fab: { position: 'absolute', right: z(25), bottom: z(130), width: z(50), height: z(50), borderRadius: z(25), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...shadow(4, 10, 0.3) },
   menu: { marginLeft: z(16), marginTop: z(40), width: z(190), borderRadius: z(18), backgroundColor: '#f8fcf7', padding: z(14), overflow: 'hidden', ...shadow(4, 10, 0.25) },
   menuBlob: { position: 'absolute', left: z(-97), top: z(-141), width: z(273), height: z(273), borderRadius: z(137), backgroundColor: 'rgba(88,176,92,0.16)' },

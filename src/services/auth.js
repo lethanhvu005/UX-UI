@@ -8,6 +8,9 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 export const PASSWORD_ITERATIONS = 210000;
 export const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
 export const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value));
+export const accountProvider = account => account?.provider || 'local';
+export const isLocalAccount = account => !!account && accountProvider(account) === 'local';
+export const findLocalAccount = (accounts, email) => Object.values(accounts || {}).find(account => isLocalAccount(account) && account.email === normalizeEmail(email));
 export function passwordError(value) {
   if (typeof value !== 'string' || value.length < 8) return 'Mật khẩu cần ít nhất 8 ký tự.';
   if (value.length > 256) return 'Mật khẩu tối đa 256 ký tự.';
@@ -53,6 +56,7 @@ export function publicAccount(account) {
   if (!account) return null;
   return {
     id: account.id, name: account.name, email: account.email, createdAt: account.createdAt,
+    provider: accountProvider(account), hasLocalPassword: isLocalAccount(account) && !!account.password,
     loginHistory: account.loginHistory ?? [], hasPasscode: !!account.passcode,
   };
 }
@@ -62,13 +66,17 @@ export async function createAccount({ name, email, password }) {
   const passwordRecord = await hashSecret(password);
   const { recoveryCode, recovery } = await newRecovery();
   const account = {
-    id: `account_${await newHex(12)}`, name: name.trim(), email: normalizeEmail(email),
+    id: `account_${await newHex(12)}`, provider: 'local', name: name.trim(), email: normalizeEmail(email),
     password: passwordRecord, recovery, createdAt: new Date().toISOString(), loginHistory: [],
   };
   return { account, recoveryCode };
 }
-export const verifyPassword = (account, password) => verifySecret(account?.password, password);
+export const verifyPassword = (account, password) => isLocalAccount(account) && verifySecret(account?.password, password);
+const requireLocalAccount = account => {
+  if (account && !isLocalAccount(account)) throw new Error('Tài khoản này đăng nhập bằng Google. Mật khẩu được quản lý trong tài khoản Google của bạn.');
+};
 export async function recoverAccount(account, code, newPassword) {
+  requireLocalAccount(account);
   if (!account || !await verifySecret(account.recovery, normalizeRecovery(code))) throw new Error('Email hoặc mã khôi phục chưa đúng.');
   const issue = passwordError(newPassword);
   if (issue) throw new Error(issue);
@@ -77,6 +85,7 @@ export async function recoverAccount(account, code, newPassword) {
   return { account: { ...account, password, recovery, passcode: null, passwordChangedAt: new Date().toISOString() }, recoveryCode };
 }
 export async function changeAccountPassword(account, currentPassword, newPassword) {
+  requireLocalAccount(account);
   if (!account || !await verifyPassword(account, currentPassword)) throw new Error('Mật khẩu hiện tại chưa đúng.');
   const issue = passwordError(newPassword);
   if (issue) throw new Error(issue);
@@ -84,8 +93,40 @@ export async function changeAccountPassword(account, currentPassword, newPasswor
   return { ...account, password: await hashSecret(newPassword), passwordChangedAt: new Date().toISOString() };
 }
 export async function setAccountPasscode(account, currentPassword, passcode) {
+  if (account && !isLocalAccount(account)) throw new Error('Thiết lập mật mã hiện chỉ hỗ trợ tài khoản tạo bằng email và mật khẩu trong ứng dụng.');
   if (!account || !await verifyPassword(account, currentPassword)) throw new Error('Mật khẩu tài khoản chưa đúng.');
   if (passcode && !/^\d{6}$/.test(passcode)) throw new Error('Mật mã gồm đúng 6 chữ số.');
   return { ...account, passcode: passcode ? await hashSecret(passcode) : null };
 }
 export const verifyPasscode = (account, passcode) => /^\d{6}$/.test(String(passcode)) && verifySecret(account?.passcode, passcode);
+
+// Only pass a user returned by the trusted gateway after ID-token verification.
+// Client-side shape checks do not replace Google's signature/audience checks.
+export function normalizeGoogleIdentity(value) {
+  if (!value || value.provider !== 'google' || typeof value.sub !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(value.sub)
+      || value.emailVerified !== true || !validEmail(value.email)) throw new Error('Máy chủ chưa xác minh được tài khoản Google. Vui lòng thử lại.');
+  const name = typeof value.name === 'string' ? value.name.trim().slice(0, 60) : '';
+  let picture = '';
+  try {
+    const url = new URL(value.picture);
+    if (url.protocol === 'https:' && !url.username && !url.password && url.href.length <= 2048) picture = url.href;
+  } catch {}
+  return { provider: 'google', sub: value.sub, email: normalizeEmail(value.email), emailVerified: true,
+    name: name || 'Người dùng Google', picture };
+}
+export function googleAccountId(subject) {
+  if (typeof subject !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(subject)) throw new Error('Danh tính Google chưa hợp lệ.');
+  return `google_${subject}`;
+}
+export function createGoogleAccount(identity, existing = null, { platform = 'ios', at = new Date().toISOString() } = {}) {
+  const user = normalizeGoogleIdentity(identity);
+  const id = googleAccountId(user.sub);
+  if (existing && (existing.id !== id || accountProvider(existing) !== 'google' || existing.providerSubject !== user.sub)) throw new Error('Không thể ghép danh tính Google với hồ sơ này.');
+  // Explicitly select fields: no ID/access/refresh tokens, password or recovery
+  // material from the SDK, gateway response or old object enter local storage.
+  return {
+    id, provider: 'google', providerSubject: user.sub, name: existing?.name || user.name,
+    email: user.email, createdAt: existing?.createdAt || at, lastVerifiedAt: at,
+    loginHistory: [{ at, platform, provider: 'google' }, ...(existing?.loginHistory ?? [])].slice(0, 50),
+  };
+}

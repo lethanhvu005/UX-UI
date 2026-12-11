@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Platform, View as NativeView } from 'react-native';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from './primitives';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -44,8 +45,15 @@ const RIGHT_TABS = [
   { id: 'rewards', icon: 'storefront-outline' },
   { id: 'profile', icon: 'person-circle-outline' },
 ];
-export function BottomNav({ active, dim }) {
+// Reserve the full circular notch plus safe area so scrollable actions finish
+// above the raised scanner on both small screens and iPhones with a home inset.
+export function useBottomNavPadding(extra = 12) {
+  const { bottom } = useSafeAreaInsets();
+  return Math.ceil(z(114)) + Math.max(bottom - 4, 6) + extra;
+}
+export function BottomNav({ active, dim, notchColor = C.white }) {
   const nav = useNav();
+  const { dark } = useTheme();
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom - 4, 6);
   const renderTab = (t, isEdgeLeft, isEdgeRight) => {
@@ -69,11 +77,11 @@ export function BottomNav({ active, dim }) {
           {RIGHT_TABS.map((t, i) => renderTab(t, false, i === 1))}
         </View>
       </View>
-      <Press label="Quét rác" onPress={() => nav.reset('scan')} style={[st.scanBtn, { bottom: z(24) + bottomPad }]}>
-        <View style={st.scanInner}>
-          <Icon name="scan-helper" mc size={32} color={C.black} />
-          <View style={st.scanLine} />
-        </View>
+      <View pointerEvents="none" style={[st.scanNotch, { bottom: z(26) + bottomPad, backgroundColor: themeColor(notchColor, dark) }]} />
+      <Press label="Quét rác" accessibilityState={{ selected: active === 'scan' }} onPress={() => nav.reset('scan')} style={[st.scanBtn, { bottom: z(33) + bottomPad }]}>
+        <NativeView pointerEvents="none" style={st.scanInner}>
+          <Ionicons name="scan-outline" size={z(32)} color="#111111" />
+        </NativeView>
       </Press>
     </View>
   );
@@ -94,7 +102,8 @@ export function Screen({ children, bg = C.white, topBg, light, nav = true, activ
 }
 
 export function Scroll({ children, style, contentStyle, pad = 120, ...rest }) {
-  return <ScrollView style={[{ flex: 1 }, style]} contentContainerStyle={[{ paddingBottom: z(pad) }, contentStyle]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} {...rest}>{children}</ScrollView>;
+  const navPadding = useBottomNavPadding();
+  return <ScrollView style={[{ flex: 1 }, style]} contentContainerStyle={[{ paddingBottom: Math.max(z(pad), navPadding) }, contentStyle]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} {...rest}>{children}</ScrollView>;
 }
 
 // Header nền xanh: nút back, tiêu đề, nút phải.
@@ -194,12 +203,12 @@ const st = StyleSheet.create({
   wing: { flex: 1, backgroundColor: C.green, minHeight: z(72), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingTop: z(10) },
   wingLeft: { borderTopRightRadius: z(36), paddingRight: z(8) },
   wingRight: { borderTopLeftRadius: z(36), paddingLeft: z(8) },
-  centerBridge: { width: z(72), height: z(32), backgroundColor: C.green, marginHorizontal: z(-18) },
+  centerBridge: { width: z(72), height: z(72), backgroundColor: C.green, marginHorizontal: z(-18) },
   tab: { width: z(74), height: z(46), borderRadius: z(24), alignItems: 'center', justifyContent: 'center' },
   tabActive: { backgroundColor: '#258b28' },
   tabActiveLeft: { borderBottomLeftRadius: z(40) },
   tabActiveRight: { borderBottomRightRadius: z(40) },
-  scanBtn: { position: 'absolute', alignSelf: 'center', width: z(74), height: z(74), borderRadius: z(37), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...shadow(4, 10, 0.25) },
-  scanInner: { alignItems: 'center', justifyContent: 'center' },
-  scanLine: { position: 'absolute', width: z(16), height: z(2.5), borderRadius: 2, backgroundColor: C.black },
+  scanNotch: { position: 'absolute', alignSelf: 'center', width: z(88), height: z(88), borderRadius: z(44) },
+  scanBtn: { position: 'absolute', alignSelf: 'center', width: z(74), height: z(74), borderRadius: z(37), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...(Platform.OS === 'web' ? { boxShadow: '0 2px 6px rgba(0,0,0,0.16)' } : shadow(2, 6, 0.16)) },
+  scanInner: { width: '100%', height: '100%', borderRadius: z(37), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
 });

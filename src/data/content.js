@@ -1,3 +1,4 @@
+import { DEMO_FRIENDS } from './demoUsers.js';
 // Nội dung lấy từ các frame Figma (hoạt động, tin tức, sổ tay, phần thưởng, cộng đồng).
 
 export const ACTIVITIES = [
@@ -245,13 +246,7 @@ export const CHECKIN = [
   ['Ngày 5', 3, 'ci_box'], ['Ngày 6', 5, 'ci_box'], ['Ngày 7', 10, 'ci_gift'],
 ];
 
-export const FRIENDS = [
-  { name: 'Vũ Lê', avatar: 'av_nonla', status: 'Hoạt động 1 giờ trước' },
-  { name: 'Vũ Lê', avatar: 'av_girl_flag', status: 'Hoạt động 20 phút trước' },
-  { name: 'Vũ Lê', avatar: 'av_boy1', status: 'Hoạt động 50 phút trước' },
-  { name: 'Vũ Lê', avatar: 'av_red', status: 'Hoạt động 3 giờ trước' },
-  { name: 'Vũ Lê', avatar: 'av_boy2', status: 'Hoạt động 5 giờ trước' },
-];
+export const FRIENDS = DEMO_FRIENDS;
 
 // Danh sách thông báo chuẩn theo các frame 481:6985 → 481:7075 → 481:7158 → 481:7227 (và 205:2946..3413).
 export const DEFAULT_NOTIFICATIONS = [

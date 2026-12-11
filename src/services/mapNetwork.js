@@ -8,10 +8,18 @@ const ENDPOINTS = {
 };
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PLACES = 100;
-const discoveryCache = new Map();
+const CACHE_TTL = 5 * 60 * 1000;
+const DISCOVERY_TIMEOUT = 9000;
+const ADDRESS_TIMEOUT = 6000;
+const ROUTE_TIMEOUT = 8000;
+const MIN_DISCOVERY_INTERVAL = 3000;
+const createDiscoveryState = () => ({ cache: new Map(), pending: new Map(), lastStartedAt: -Infinity, retryAt: 0, error: null });
+const defaultDiscoveryState = createDiscoveryState();
+// Alternate injected transports have independent state (also keeps fixtures
+// isolated); the app always uses one configured Overpass endpoint, never failover.
+const injectedDiscoveryStates = new WeakMap();
 const addressCache = new Map();
 let lastSearchAt = 0;
-let lastDiscoveryAt = 0;
 const knownMaterials = [
   ['paper','Giấy','recycle','paper'],['cardboard','Bìa carton','recycle','paper'],['cartons','Hộp carton','recycle','paper'],
   ['glass','Thủy tinh','recycle','glass'],['glass_bottles','Chai thủy tinh','recycle','glass'],
@@ -55,43 +63,111 @@ function taggedMaterials(tags) {
   }
   return accepted;
 }
-export async function fetchMapJson(url, { signal, timeout = 20000, fetcher = fetch } = {}) {
+const serviceLabels = { discovery: 'Nguồn điểm thu gom OSM', address: 'Dịch vụ tìm địa chỉ', route: 'Dịch vụ vẽ đường ô tô', map: 'Dịch vụ bản đồ' };
+const timeNow = options => typeof options?.now === 'function' ? options.now() : Date.now();
+const boundedTimeout = (value, fallback) => Number.isFinite(Number(value)) && Number(value) > 0 ? Math.max(1, Math.min(Math.round(Number(value)), fallback)) : fallback;
+
+function mapError(code, service = 'map', extra = {}) {
+  const label = serviceLabels[service] || serviceLabels.map;
+  const messages = {
+    aborted: `Đã hủy yêu cầu ${service === 'discovery' ? 'tìm điểm thu gom' : service === 'address' ? 'tìm địa chỉ' : service === 'route' ? 'vẽ đường' : 'bản đồ'}.`,
+    timeout: `${label} phản hồi quá lâu. Yêu cầu đã dừng; dữ liệu đã lưu vẫn được giữ.`,
+    network: `Không kết nối được ${label.toLowerCase()}. Kiểm tra Internet rồi thử lại.`,
+    denied: `${label} đang từ chối yêu cầu từ mạng này. Bạn vẫn có thể xem điểm đã lưu, thêm địa điểm riêng hoặc mở Google Maps.`,
+    rate_limit: `${label} đang giới hạn lượt gọi. Vui lòng chờ trước khi thử lại.`,
+    upstream: `${label} tạm thời không phản hồi. Dữ liệu đã lưu vẫn được giữ.`,
+    invalid_response: `${label} trả dữ liệu không hợp lệ. Chưa thể xác định địa điểm từ phản hồi này.`,
+    too_large: `${label} trả quá nhiều dữ liệu. Hãy tìm trong bán kính nhỏ hơn.`,
+    cooldown: `${label} đang tạm nghỉ giữa các yêu cầu. Vui lòng chờ một chút rồi thử lại.`,
+    no_route: 'Không tìm thấy đường ô tô giữa các điểm này. Thử chọn điểm khác hoặc mở Google Maps.',
+  };
+  const error = new Error(messages[code] || messages.upstream);
+  error.name = code === 'aborted' ? 'AbortError' : code === 'timeout' ? 'TimeoutError' : 'MapServiceError';
+  Object.assign(error, { code, service }, extra);
+  return error;
+}
+
+function retryAfterMilliseconds(value, now) {
+  if (value == null || String(value).trim() === '') return null;
+  const text = String(value).trim();
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const milliseconds = Number(text) * 1000;
+    return Number.isSafeInteger(Math.ceil(milliseconds)) ? milliseconds : null;
+  }
+  const when = Date.parse(text);
+  return Number.isFinite(when) ? Math.max(0, when - now) : null;
+}
+
+export async function fetchMapJson(url, { signal, timeout = 9000, fetcher = fetch, service = 'map', now } = {}) {
+  if (signal?.aborted) throw mapError('aborted', service);
   const controller = new AbortController();
-  let timedOut = false;
-  const cancel = () => controller.abort();
-  if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', cancel, { once: true });
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout);
-  try {
+  let reader, interrupted, rejectInterrupted, finished = false;
+  const interruption = new Promise((_, reject) => { rejectInterrupted = reject; });
+  const stop = code => {
+    if (interrupted || finished) return;
+    interrupted = mapError(code, service);
+    // Reject explicitly: some transports ignore AbortSignal or hang in read().
+    rejectInterrupted(interrupted);
+    controller.abort();
+    try { Promise.resolve(reader?.cancel()).catch(() => {}); } catch {}
+  };
+  const cancel = () => stop('aborted');
+  signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(() => stop('timeout'), boundedTimeout(timeout, 15000));
+  const read = async () => {
+    if (interrupted) throw interrupted;
     const response = await fetcher(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
-    if (response.status === 429) throw new Error('Dịch vụ bản đồ đang giới hạn lượt gọi. Vui lòng chờ một lát rồi thử lại.');
-    if (!response.ok) throw new Error(`Dịch vụ bản đồ tạm không phản hồi (${response.status}). Vui lòng thử lại.`);
-    const length = Number(response.headers?.get?.('content-length'));
-    if (length > MAX_BYTES) throw new Error('Khu vực có quá nhiều dữ liệu. Hãy tìm trong bán kính nhỏ hơn.');
+    if (interrupted) throw interrupted;
+    if (!response?.ok) {
+      const status = Number(response?.status) || 0;
+      const clock = timeNow({ now });
+      const retryAfterMs = retryAfterMilliseconds(response?.headers?.get?.('retry-after'), clock);
+      const code = status === 429 ? 'rate_limit' : [401, 403].includes(status) ? 'denied' : 'upstream';
+      throw mapError(code, service, { status, retryAfterMs, retryAt: retryAfterMs == null ? null : clock + retryAfterMs });
+    }
+    if (Number(response.headers?.get?.('content-length')) > MAX_BYTES) throw mapError('too_large', service);
     let raw = '';
     if (response.body?.getReader && typeof TextDecoder !== 'undefined') {
-      const reader = response.body.getReader(), decoder = new TextDecoder(); let bytes = 0;
+      reader = response.body.getReader();
+      const decoder = new TextDecoder(); let bytes = 0;
       while (true) {
-        const { done, value } = await reader.read(); if (done) break;
+        const { done, value } = await reader.read();
+        if (interrupted) throw interrupted;
+        if (done) break;
         bytes += value.byteLength;
-        if (bytes > MAX_BYTES) { await reader.cancel(); throw new Error('Khu vực có quá nhiều dữ liệu. Hãy tìm trong bán kính nhỏ hơn.'); }
+        if (bytes > MAX_BYTES) throw mapError('too_large', service);
         raw += decoder.decode(value, { stream: true });
       }
       raw += decoder.decode();
     } else raw = await response.text();
-    if (raw.length > MAX_BYTES) throw new Error('Khu vực có quá nhiều dữ liệu. Hãy tìm trong bán kính nhỏ hơn.');
-    try { return JSON.parse(raw); } catch { throw new Error('Dịch vụ bản đồ trả dữ liệu không hợp lệ. Vui lòng thử lại.'); }
+    if (interrupted) throw interrupted;
+    if (raw.length > MAX_BYTES) throw mapError('too_large', service);
+    try { return JSON.parse(raw); } catch { throw mapError('invalid_response', service); }
+  };
+  try {
+    return await Promise.race([read(), interruption]);
   } catch (error) {
-    if (controller.signal.aborted) {
-      const canceled = new Error(timedOut ? 'Kết nối bản đồ quá lâu. Kiểm tra mạng rồi thử lại.' : 'Đã hủy yêu cầu bản đồ.');
-      canceled.name = timedOut ? 'TimeoutError' : 'AbortError'; throw canceled;
-    }
-    if (/fetch|network|Failed|Network/i.test(error.message)) throw new Error('Không kết nối được bản đồ trực tuyến. Kiểm tra Internet rồi thử lại.');
-    throw error;
-  } finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
+    if (interrupted) throw interrupted;
+    if (error?.service) throw error;
+    throw mapError('network', service);
+  } finally {
+    finished = true;
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+    controller.abort();
+    try { reader?.releaseLock(); } catch {}
+  }
+}
+
+function sourceResponseError(data, service = 'discovery') {
+  const detail = String(data?.error?.message || data?.error || data?.remark || '');
+  const code = /denied|forbidden|blocked|banned|unauthori[sz]ed|not allowed/i.test(detail) ? 'denied' :
+    /timed?\s*out|timeout/i.test(detail) ? 'timeout' : /rate.?limit|too many requests/i.test(detail) ? 'rate_limit' : 'upstream';
+  return mapError(code, service);
 }
 export function parseRecyclingPlaces(data) {
-  if (data?.error) throw new Error('Nguồn điểm thu gom đang từ chối yêu cầu từ mạng này. Bạn vẫn có thể dùng bản đồ, tìm địa chỉ, mở Google Maps hoặc thêm địa điểm riêng.');
-  if (!Array.isArray(data?.elements)) throw new Error('Không nhận được danh sách điểm thu gom hợp lệ.');
+  if (data?.error || (data?.remark && /denied|forbidden|blocked|banned|unauthori[sz]ed/i.test(String(data.remark)))) throw sourceResponseError(data);
+  if (!Array.isArray(data?.elements)) throw mapError('invalid_response', 'discovery');
   const result = [], ids = new Set();
   for (const element of data.elements) {
     if (!element || typeof element !== 'object') continue;
@@ -123,28 +199,142 @@ export function parseRecyclingPlaces(data) {
     });
     if (result.length >= MAX_PLACES) break;
   }
+  if (!result.length && data.remark) throw sourceResponseError(data);
   return result;
 }
 export function recyclingQuery(center, radius = 3000) {
   if (!validCoordinates(center)) throw new Error('Chọn một khu vực hợp lệ trên bản đồ.');
   const distance = Math.max(500, Math.min(5000, Math.round(Number(radius) || 3000)));
-  return `[out:json][timeout:15];nwr["amenity"~"^(waste_basket|recycling|waste_disposal)$"](around:${distance},${center.latitude.toFixed(6)},${center.longitude.toFixed(6)});out center tags ${MAX_PLACES};`;
+  return `[out:json][timeout:7];nwr["amenity"~"^(waste_basket|recycling|waste_disposal)$"](around:${distance},${center.latitude.toFixed(6)},${center.longitude.toFixed(6)});out center tags ${MAX_PLACES};`;
 }
+
+function discoveryState(options = {}) {
+  if (typeof options.fetcher !== 'function') return defaultDiscoveryState;
+  let state = injectedDiscoveryStates.get(options.fetcher);
+  if (!state) { state = createDiscoveryState(); injectedDiscoveryStates.set(options.fetcher, state); }
+  return state;
+}
+
+export function getDiscoveryStatus(options = {}) {
+  const state = discoveryState(options), now = timeNow(options);
+  const serviceBlocked = state.retryAt > now;
+  const retryAt = Math.max(state.retryAt, state.lastStartedAt + MIN_DISCOVERY_INTERVAL);
+  if (retryAt <= now) return { blocked: false, retryAt: 0, retryAfterMs: 0, code: null, message: '' };
+  return { blocked: true, retryAt, retryAfterMs: retryAt - now,
+    code: serviceBlocked ? state.error?.code || 'cooldown' : 'cooldown',
+    message: serviceBlocked ? state.error?.message || mapError('cooldown', 'discovery').message : mapError('cooldown', 'discovery').message };
+}
+
+function retainFailure(state, error, now) {
+  if (error.name === 'AbortError') return;
+  const defaults = { denied: 5 * 60 * 1000, rate_limit: 60000, timeout: 20000, network: 10000, invalid_response: 30000, too_large: 10000, upstream: 30000 };
+  const requestedDelay = Number.isFinite(error.retryAt) ? Math.max(0, error.retryAt - now) : null;
+  const delay = Math.max(1000, requestedDelay ?? defaults[error.code] ?? 30000);
+  state.retryAt = Math.max(state.retryAt, now + delay, state.lastStartedAt + MIN_DISCOVERY_INTERVAL);
+  state.error = error;
+  error.retryAt = state.retryAt;
+  error.retryAfterMs = state.retryAt - now;
+}
+
+function cacheCoverage(entry, center, radius) {
+  const sameCenter = entry.center.latitude === center.latitude && entry.center.longitude === center.longitude;
+  // distanceMeters rounds. Add one metre for shifted centres so the guaranteed
+  // covered radius never relies on rounding down an uncovered sliver.
+  const offset = sameCenter ? 0 : distanceMeters(entry.center, center) + 1;
+  const coveredRadius = Math.max(0, Math.min(radius, entry.radius - offset));
+  return { complete: coveredRadius >= radius, radius: coveredRadius, requestedRadius: radius,
+    center: { ...center }, sourceCenter: { ...entry.center }, sourceRadius: entry.radius, offset };
+}
+
+function discoveryResult(entry, center, radius, { cached = false, deduplicated = false } = {}) {
+  const coverage = cacheCoverage(entry, center, radius);
+  const places = entry.places.filter(place => distanceMeters(center, place.coords) <= radius);
+  const partial = entry.partial || !coverage.complete;
+  const cacheReason = !cached ? null : coverage.offset === 0 && entry.radius === radius ? 'exact' : coverage.complete ? 'covered' : 'nearby';
+  const notice = cached && !coverage.complete ? `Dùng ${places.length} điểm đã tải gần khu vực này; phạm vi mới chưa được tải đầy đủ. Chọn “Tải mới khu vực này” để bổ sung.` :
+    partial ? `Nguồn điểm thu gom chỉ trả một phần dữ liệu; hiện có ${places.length} điểm trong phần đã nhận.` :
+      cached ? `Dùng ${places.length} điểm đã tải cho khu vực này, không cần chờ nguồn trực tuyến.` : '';
+  return { places, center: { ...center }, radius, fetchedAt: entry.fetchedAt, cached, partial, coverage, cacheReason, notice, deduplicated };
+}
+
+function cachedDiscovery(state, center, radius, now) {
+  const candidates = [];
+  for (const [key, entry] of state.cache) {
+    if (now - entry.fetchedAt >= CACHE_TTL || entry.fetchedAt > now + 60000) { state.cache.delete(key); continue; }
+    const result = discoveryResult(entry, center, radius, { cached: true });
+    const closeEnough = result.coverage.offset <= Math.min(250, radius * 0.15) && entry.radius >= radius * 0.85;
+    // An empty result is reusable only when the old search covered the whole
+    // requested area and was complete; never turn partial coverage into 'no bins'.
+    if ((result.coverage.complete || closeEnough) && (result.places.length > 0 || (result.coverage.complete && !entry.partial))) candidates.push(result);
+  }
+  candidates.sort((a, b) => Number(a.partial) - Number(b.partial) || Number(b.coverage.complete) - Number(a.coverage.complete) || b.fetchedAt - a.fetchedAt || a.coverage.offset - b.coverage.offset);
+  return candidates[0] || null;
+}
+
+function subscribeDiscovery(entry, signal) {
+  if (signal?.aborted) return Promise.reject(mapError('aborted', 'discovery'));
+  return new Promise((resolve, reject) => {
+    const token = {}; let done = false;
+    const finish = (callback, value) => {
+      if (done) return;
+      done = true; signal?.removeEventListener('abort', cancel); entry.subscribers.delete(token);
+      callback(value);
+      // One caller cancelling must not cancel another caller's identical search.
+      if (!entry.settled && entry.subscribers.size === 0) entry.controller.abort();
+    };
+    const cancel = () => finish(reject, mapError('aborted', 'discovery'));
+    entry.subscribers.add(token);
+    signal?.addEventListener('abort', cancel, { once: true });
+    entry.promise.then(value => finish(resolve, value), error => finish(reject, error));
+  });
+}
+
 export async function discoverRecycling(center, radius = 3000, options = {}) {
+  if (options.signal?.aborted) throw mapError('aborted', 'discovery');
   const boundedRadius = Math.max(500, Math.min(5000, Math.round(Number(radius) || 3000)));
-  const query = recyclingQuery(center, boundedRadius), key = query;
-  const cached = discoveryCache.get(key);
-  if (cached && Date.now() - cached.fetchedAt < 5 * 60 * 1000) return { ...cached, cached: true };
-  if (!options.fetcher && Date.now() - lastDiscoveryAt < 3000) throw new Error('Vui lòng chờ vài giây trước khi tìm khu vực tiếp theo.');
-  lastDiscoveryAt = Date.now();
-  const json = await fetchMapJson(`${ENDPOINTS.overpass}?data=${encodeURIComponent(query)}`, options);
-  const places = parseRecyclingPlaces(json).filter(place => distanceMeters(center, place.coords) <= boundedRadius);
-  const result = { places, center, radius: boundedRadius, fetchedAt: Date.now(), cached: false, partial: !!json.remark || json.elements.length >= MAX_PLACES };
-  discoveryCache.set(key, result); if (discoveryCache.size > 10) discoveryCache.delete(discoveryCache.keys().next().value);
-  return result;
+  const query = recyclingQuery(center, boundedRadius);
+  const position = { latitude: center.latitude, longitude: center.longitude };
+  const state = discoveryState(options), now = timeNow(options);
+  if (!options.forceRefresh) {
+    const cached = cachedDiscovery(state, position, boundedRadius, now);
+    if (cached) return cached;
+  }
+  const timeout = boundedTimeout(options.timeout, DISCOVERY_TIMEOUT);
+  const requestKey = `${query}|${timeout}`;
+  const current = state.pending.get(requestKey);
+  if (current && !current.controller.signal.aborted) {
+    return discoveryResult(await subscribeDiscovery(current, options.signal), position, boundedRadius, { deduplicated: true });
+  }
+  const status = getDiscoveryStatus(options);
+  if (status.blocked) throw mapError('cooldown', 'discovery', { ...status, reason: status.code, code: 'cooldown' });
+  state.lastStartedAt = now;
+  const entry = { controller: new AbortController(), subscribers: new Set(), settled: false, promise: null };
+  entry.promise = Promise.resolve().then(async () => {
+    try {
+      const json = await fetchMapJson(`${ENDPOINTS.overpass}?data=${encodeURIComponent(query)}`, { ...options, signal: entry.controller.signal, timeout, service: 'discovery' });
+      const places = parseRecyclingPlaces(json).filter(place => distanceMeters(position, place.coords) <= boundedRadius);
+      const partial = !!json.remark || json.elements.length >= MAX_PLACES;
+      if (!places.length && partial) throw sourceResponseError(json);
+      const result = { places, center: position, radius: boundedRadius, fetchedAt: timeNow(options), partial };
+      state.cache.set(query, result);
+      if (state.cache.size > 10) state.cache.delete(state.cache.keys().next().value);
+      state.retryAt = 0; state.error = null;
+      return result;
+    } catch (error) {
+      retainFailure(state, error, timeNow(options));
+      throw error;
+    } finally {
+      entry.settled = true;
+      if (state.pending.get(requestKey) === entry) state.pending.delete(requestKey);
+    }
+  });
+  state.pending.set(requestKey, entry);
+  return discoveryResult(await subscribeDiscovery(entry, options.signal), position, boundedRadius);
 }
 export function parseAddressResults(data) {
-  return (Array.isArray(data?.features) ? data.features : []).filter(f => f.geometry?.type === 'Point' && validCoordinates({ latitude: f.geometry.coordinates?.[1], longitude: f.geometry.coordinates?.[0] })).slice(0, 5).map((f, i) => {
+  if (data?.error) throw sourceResponseError(data, 'address');
+  if (!Array.isArray(data?.features)) throw mapError('invalid_response', 'address');
+  return data.features.filter(f => f?.geometry?.type === 'Point' && validCoordinates({ latitude: f.geometry.coordinates?.[1], longitude: f.geometry.coordinates?.[0] })).slice(0, 5).map((f, i) => {
     const p = f.properties ?? {};
     return { id: `address-${p.osm_type || ''}-${p.osm_id || i}`, name: p.name || p.street || p.city || 'Vị trí tìm được',
       addr: [...new Set([p.housenumber, p.street, p.district, p.city, p.state, p.country].filter(Boolean))].join(', '),
@@ -152,13 +342,14 @@ export function parseAddressResults(data) {
   });
 }
 export async function searchMapAddress(query, options = {}) {
+  if (options.signal?.aborted) throw mapError('aborted', 'address');
   const text = String(query || '').trim().slice(0, 200);
   if (text.length < 3) throw new Error('Nhập ít nhất 3 ký tự để tìm địa chỉ.');
   const key = normalizePlaceText(text), cached = addressCache.get(key);
   if (cached) return cached;
   if (!options.fetcher && Date.now() - lastSearchAt < 1200) throw new Error('Vui lòng chờ một chút trước khi tìm tiếp.');
   lastSearchAt = Date.now();
-  const data = await fetchMapJson(`${ENDPOINTS.search}?q=${encodeURIComponent(text)}&limit=5&lang=en`, options);
+  const data = await fetchMapJson(`${ENDPOINTS.search}?q=${encodeURIComponent(text)}&limit=5&lang=en`, { ...options, timeout: boundedTimeout(options.timeout, ADDRESS_TIMEOUT), service: 'address' });
   const result = parseAddressResults(data); addressCache.set(key, result);
   if (addressCache.size > 30) addressCache.delete(addressCache.keys().next().value);
   return result;
@@ -178,9 +369,10 @@ export function routeInstruction(step) {
 }
 export function parseDrivingRoute(data) {
   const route = data?.routes?.[0];
-  if (data?.code !== 'Ok' || !route || !Array.isArray(route.geometry?.coordinates)) throw new Error('Không tìm thấy đường ô tô giữa các điểm này. Thử chọn điểm khác hoặc mở Google Maps.');
-  const rawCoordinates = route.geometry.coordinates.map(c => ({ latitude:c[1], longitude:c[0] })).filter(validCoordinates);
-  if (rawCoordinates.length < 2 || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) throw new Error('Dữ liệu lộ trình không hợp lệ. Vui lòng thử lại.');
+  if (['NoRoute', 'NoSegment'].includes(data?.code)) throw mapError('no_route', 'route');
+  if (data?.code !== 'Ok' || !route || !Array.isArray(route.geometry?.coordinates)) throw mapError('invalid_response', 'route');
+  const rawCoordinates = route.geometry.coordinates.filter(Array.isArray).map(c => ({ latitude:c[1], longitude:c[0] })).filter(validCoordinates);
+  if (rawCoordinates.length < 2 || !Number.isFinite(route.distance) || route.distance < 0 || !Number.isFinite(route.duration) || route.duration < 0) throw mapError('invalid_response', 'route');
   const stride = Math.max(1, Math.ceil(rawCoordinates.length / 3000));
   const coordinates = rawCoordinates.filter((_, i) => i % stride === 0 || i === rawCoordinates.length - 1);
   return { coordinates, distance: route.distance, duration: route.duration,
@@ -188,7 +380,7 @@ export function parseDrivingRoute(data) {
     fetchedAt:Date.now(), source:'OSRM', mode:'driving' };
 }
 export async function fetchDrivingRoute(origin, destination, stops = [], options = {}) {
-  return parseDrivingRoute(await fetchMapJson(drivingRouteUrl(origin,destination,stops),options));
+  return parseDrivingRoute(await fetchMapJson(drivingRouteUrl(origin,destination,stops), { ...options, timeout: boundedTimeout(options.timeout, ROUTE_TIMEOUT), service: 'route' }));
 }
 export const routeDistanceLabel = distance => distance < 1000 ? `${Math.round(distance)} m` : `${(distance / 1000).toFixed(1).replace('.',',')} km`;
 export function durationLabel(seconds) {

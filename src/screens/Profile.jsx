@@ -8,6 +8,8 @@ import { C, z, shadow } from '../theme';
 import { Btn, GreenHeader, Icon, Img, Overlay, Press, Screen, Scroll, Txt, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
 import { DEFAULT_NOTIFICATIONS, FRIENDS } from '../data/content';
+import { DEMO_SELF, DEMO_USER_BY_ID, DEMO_COMMUNITY_NOTIFICATIONS, getDemoRanking, resolveDemoUser } from '../data/demoUsers';
+import { DemoMemberSheet } from '../components/DemoMemberSheet';
 
 const PROFILE_TABS = [['history', 'Lịch sử'], ['achievements', 'Thành tích'], ['community', 'Cộng đồng'], ['messages', 'Bạn bè']];
 
@@ -92,7 +94,7 @@ export function Settings() {
         <Press label="Hồ sơ cá nhân" onPress={() => nav.go('editProfile')} style={[st.box, { flexDirection: 'row', alignItems: 'center', paddingVertical: z(10) }]}>
           <View style={{ flex: 1, paddingLeft: z(20) }}>
             <Txt s={16} w="600">{store.user.name}</Txt>
-            <Txt s={16} style={{ marginTop: z(8) }}>{store.user.email}</Txt>
+            <Txt s={16} style={{ marginTop: z(8) }}>{store.user.email || 'Hồ sơ trải nghiệm'}</Txt>
           </View>
           <Img name={store.user.avatar || 'av_nonla_big'} style={{ width: z(80), height: z(80), borderRadius: z(40) }} />
         </Press>
@@ -109,7 +111,7 @@ export function Settings() {
           </View>
         )}
         <View style={[st.box, { paddingHorizontal: z(36) }]}>
-          {[['Thay đổi mật khẩu', () => nav.go('changePassword')],
+          {[[store.account?.provider === 'google' ? 'Bảo mật tài khoản Google' : 'Thay đổi mật khẩu', () => nav.go('changePassword')],
             ['Sửa thông tin cá nhân', () => nav.go('editProfile')],
             ['Lịch sử đăng nhập', () => nav.go('loginHistory')],
             ['Thiết lập mật mã', () => nav.go('passcodeSettings')]].filter(([t]) => match(t)).map(([t, fn], i, arr) => (
@@ -118,7 +120,7 @@ export function Settings() {
             </Press>
           ))}
         </View>
-        <Txt s={11} c="#234d27" center style={{ marginTop: z(24) }}>{store.account ? 'Tài khoản trên thiết bị • Dữ liệu được lưu riêng' : 'Bạn đang dùng bản trải nghiệm'}</Txt>
+        <Txt s={11} c="#234d27" center style={{ marginTop: z(24) }}>{store.account?.provider === 'google' ? 'Đăng nhập bằng Google • Dữ liệu lưu riêng trên thiết bị' : store.account ? 'Tài khoản trên thiết bị • Dữ liệu được lưu riêng' : 'Bạn đang dùng bản trải nghiệm'}</Txt>
         <Press label="Đăng xuất" onPress={async () => { await store.logout(); nav.reset('login'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: z(12), marginTop: z(40), marginLeft: z(14) }}>
           <Icon name="log-out-outline" size={24} color={C.red} />
           <Txt s={20} w="700">Đăng xuất</Txt>
@@ -147,14 +149,14 @@ export function EditProfile() {
   const save = async () => {
     if (busy) return;
     if (!form.name.trim() || form.name.trim().length > 60) { setError('Nhập tên từ 1 đến 60 ký tự.'); return; }
-    if (!validEmail(form.email)) { setError('Nhập địa chỉ email hợp lệ.'); return; }
+    if ((store.account || form.email.trim()) && !validEmail(form.email)) { setError('Nhập địa chỉ email hợp lệ.'); return; }
     if (form.birth.trim()) {
       const match = form.birth.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       if (!match) { setError('Ngày sinh dùng định dạng DD/MM/YYYY.'); return; }
       const [, dd, mm, yyyy] = match; const date = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
       if (date.getFullYear() !== +yyyy || date.getMonth() !== +mm - 1 || date.getDate() !== +dd || date > new Date() || +yyyy < 1900) { setError('Ngày sinh chưa hợp lệ.'); return; }
     }
-    if (!form.country.trim()) { setError('Nhập hoặc chọn quốc gia.'); return; }
+    if (store.account && store.account.provider !== 'google' && !form.country.trim()) { setError('Nhập hoặc chọn quốc gia.'); return; }
     setBusy(true); setError('');
     try {
       const result = await store.updateProfile({ ...form, name: form.name.trim(), email: form.email.trim().toLowerCase(), country: form.country.trim() });
@@ -168,7 +170,7 @@ export function EditProfile() {
       <Press label="Đổi ảnh đại diện" onPress={pickAvatar} disabled={picking} style={{ alignSelf: 'center', marginTop: z(10) }}><Img name={form.avatar} style={{ width: z(120), height: z(120), borderRadius: z(60), borderWidth: z(4), borderColor: C.green }} /><View style={{ position: 'absolute', right: z(-3), bottom: z(6), padding: z(7), backgroundColor: '#fff', borderRadius: z(20) }}>{picking ? <ActivityIndicator color={C.green} /> : <Icon name="camera-outline" size={21} color={C.greenDark} />}</View></Press>
       {[['Tên', 'name', 'Tên của bạn'], ['Email', 'email', 'ban@example.com'], ['Ngày sinh', 'birth', 'DD/MM/YYYY']].map(([label, key, hint]) => <View key={key} style={{ marginTop: z(24) }}><Txt s={14} w="500">{label}</Txt><TextInput accessibilityLabel={label} value={form[key]} onChangeText={set(key)} placeholder={hint} placeholderTextColor="#8a998a" style={st.input} editable={!(key === 'email' && !!store.account)} autoCapitalize={key === 'name' ? 'words' : 'none'} keyboardType={key === 'email' ? 'email-address' : key === 'birth' ? 'numbers-and-punctuation' : 'default'} maxLength={key === 'name' ? 60 : key === 'birth' ? 10 : 254} />{key === 'email' && !!store.account && <Txt s={11} c="#819281" style={{ marginTop: z(6) }}>Email dùng để đăng nhập được giữ nguyên.</Txt>}</View>)}
       <View style={{ marginTop: z(24) }}><Txt s={14} w="500">Quốc gia</Txt><View style={{ flexDirection: 'row', gap: z(8), alignItems: 'center' }}><TextInput accessibilityLabel="Quốc gia" value={form.country} onChangeText={set('country')} style={[st.input, { flex: 1 }]} maxLength={60} /><Press label="Chọn quốc gia" onPress={() => setShowCountries(v => !v)} style={{ padding: z(10), marginTop: z(7) }}><Icon name={showCountries ? 'chevron-up' : 'chevron-down'} size={20} /></Press></View>{showCountries && ['Việt Nam', 'Lào', 'Campuchia', 'Thái Lan', 'Singapore'].map(country => <Press key={country} label={country} onPress={() => { set('country')(country); setShowCountries(false); }} style={{ padding: z(12), borderBottomWidth: 1, borderBottomColor: '#e3ebe3' }}><Txt s={14}>{country}</Txt></Press>)}</View>
-      <Press label="Thay đổi mật khẩu" onPress={() => nav.go('changePassword')} style={[st.linkRow, { marginTop: z(14) }]}><Icon name="lock-closed-outline" size={20} color={C.greenDark} /><Txt s={14} style={{ flex: 1, marginLeft: z(10) }}>Thay đổi mật khẩu</Txt><Icon name="chevron-forward" size={20} /></Press>
+      <Press label={store.account?.provider === 'google' ? 'Bảo mật tài khoản Google' : 'Thay đổi mật khẩu'} onPress={() => nav.go('changePassword')} style={[st.linkRow, { marginTop: z(14) }]}><Icon name="lock-closed-outline" size={20} color={C.greenDark} /><Txt s={14} style={{ flex: 1, marginLeft: z(10) }}>{store.account?.provider === 'google' ? 'Bảo mật tài khoản Google' : 'Thay đổi mật khẩu'}</Txt><Icon name="chevron-forward" size={20} /></Press>
       {!!error && <InlineNotice text={error} />}
       <Btn title={busy ? 'Đang lưu…' : 'Lưu thay đổi'} onPress={save} disabled={busy || picking} radius={12} h={48} style={{ marginTop: z(25) }} />
     </Scroll>
@@ -179,8 +181,11 @@ export function EditProfile() {
 export function Achievements() {
   const nav = useNav();
   const store = useStore();
-  const podium = [['Vũ Lê', 'av_girl_flag', 100], ['Chí Phước', 'av_nonla_big', 120], ['Bá Thiện', 'av_nonla_red', 90]];
-  const rest = [[4, 'av_boy1', 90], [5, 'av_boy2', 89], [6, 'av_land', 85], [7, 'av_boy3', 80], [8, 'av_red', 76]];
+  const [selectedMember, setSelectedMember] = useState(null);
+  const ranking = getDemoRanking(store);
+  const podium = [ranking[1], ranking[0], ranking[2]];
+  const rest = ranking.slice(3);
+  const localDemoPoints = ranking.some(member => member.pointsSource === 'local');
   return (
     <Screen bg="#a5d6a7" topBg={C.green} light active="profile">
       <Scroll>
@@ -195,30 +200,33 @@ export function Achievements() {
           <Txt s={16} c="#1f3d1f" center style={{ marginTop: z(8) }}>{store.total} điểm xanh 🍃</Txt>
           <View style={st.achTrack}><View style={{ width: `${Math.min(100, (store.total % 200) / 2)}%`, height: '100%', borderRadius: z(15), backgroundColor: '#2e7d32' }} /></View>
         </View>
-        <Txt s={12} c={C.greenDark} center style={{ marginTop: z(18) }}>Bảng xếp hạng minh họa • Điểm của bạn được cập nhật ở trên</Txt>
+        <Txt s={14} w="700" c={C.greenDark} center style={{ marginTop: z(18) }}>Bảng xếp hạng minh họa · 5 thành viên</Txt>
+        <Txt s={11} c={C.greenDark} center style={{ marginTop: z(7), marginHorizontal: z(25), lineHeight: z(16) }}>{localDemoPoints ? 'Điểm của vule là tổng tích lũy trong bản trải nghiệm. Điểm của các hồ sơ còn lại là minh họa.' : 'Ảnh, giới thiệu và điểm của nhóm là dữ liệu minh họa.'}</Txt>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: z(30), marginTop: z(20) }}>
-          {podium.map(([n, av, p], i) => (
-            <View key={n} style={{ alignItems: 'center' }}>
+          {podium.map((member, i) => (
+            <Press key={member.id} label={`Hạng ${member.rank}: ${member.name}, ${member.points} điểm`} onPress={() => setSelectedMember(member)} style={{ alignItems: 'center' }}>
               {i === 1 && <Txt s={22} style={{ marginBottom: z(-4) }}>👑</Txt>}
               <View style={[st.podium, i === 1 && { marginTop: 0 }, i !== 1 && { marginTop: z(26) }]}>
-                <Img name={av} style={{ width: z(80), height: z(80), borderRadius: z(40) }} />
-                <Txt s={15} style={{ marginTop: z(10) }}>{n}</Txt>
-                <Txt s={15} style={{ marginTop: z(10) }}>{p}/200 🍃</Txt>
+                <Img name={member.avatar} style={{ width: z(80), height: z(80), borderRadius: z(40) }} />
+                <Txt s={14} w="600" center style={{ marginTop: z(10) }}>{member.name}</Txt>
+                <Txt s={14} style={{ marginTop: z(10) }}>{member.points} 🍃</Txt>
+                <Txt s={10} c={C.greenDark} style={{ marginTop: z(4) }}>Hạng {member.rank}</Txt>
               </View>
-            </View>
+            </Press>
           ))}
         </View>
         <View style={st.board}>
-          {rest.map(([rank, av, p]) => (
-            <View key={rank} style={st.boardRow}>
-              <Txt s={15} w="700" style={{ width: z(30) }}>{rank}</Txt>
-              <Img name={av} style={{ width: z(42), height: z(42), borderRadius: z(21) }} />
-              <Txt s={15} style={{ flex: 1, marginLeft: z(30) }}>Vũ Lê</Txt>
-              <Txt s={15}>{p}/200 🍃</Txt>
-            </View>
+          {rest.map(member => (
+            <Press key={member.id} label={`Hạng ${member.rank}: ${member.name}, ${member.points} điểm`} onPress={() => setSelectedMember(member)} style={st.boardRow}>
+              <Txt s={15} w="700" style={{ width: z(30) }}>{member.rank}</Txt>
+              <Img name={member.avatar} style={{ width: z(42), height: z(42), borderRadius: z(21) }} />
+              <Txt s={14} w="600" style={{ flex: 1, marginLeft: z(14) }}>{member.name}</Txt>
+              <Txt s={14}>{member.points} 🍃</Txt>
+            </Press>
           ))}
         </View>
       </Scroll>
+      <DemoMemberSheet member={selectedMember} onClose={() => setSelectedMember(null)} />
     </Screen>
   );
 }
@@ -275,35 +283,29 @@ function SwipeRow({ children, onDelete }) {
 export function CommunityNotifications() {
   const nav = useNav();
   const store = useStore();
-  const rows = [
-    ['Hôm nay', 'mdyn_05', ' đã thêm một tin vào bài đăng.', '14 phút', 'cn_thumb1'],
-    ['Hôm nay', 'Gợi ý theo dõi: Thảo Nguyễn, Lưu Ly', ' và những người khác', '1 tiếng'],
-    ['Hôm nay', 't_phuong', ' đã thêm một tin vào bài đăng.', '2 tiếng', 'cn_thumb2'],
-    ['Hôm qua', 'bng_836', '(người bạn có thể biết) đang dùng app.', '10 tiếng', null, true],
-    ['7 ngày qua', 'my_linh', '(người bạn có thể biết) đang dùng app.', '10 tiếng', null, true],
-    ['7 ngày qua', 'linh_chi03', ' đã thêm một tin vào bài đăng.', '3 ngày', 'cn_thumb3'],
-  ];
+  const rows = DEMO_COMMUNITY_NOTIFICATIONS;
   let last = '';
   return (
     <Screen bg={C.white} topBg={C.green} light active="profile">
       <GreenHeader title="Thông báo" align="left" right={<Press label="Thông báo hệ thống" onPress={() => nav.go('notifications')} style={{ padding: z(6) }}><Icon name="ellipsis-vertical" size={22} color={C.white} /></Press>} style={{ paddingBottom: z(20) }} />
       <Scroll contentStyle={{ paddingHorizontal: z(34) }}>
         <Txt s={11} c="#7a8c7a" style={{ marginTop: z(14) }}>Gợi ý và thông báo cộng đồng minh họa</Txt>
-        {rows.map(([sec, user, text, time, thumb, follow], i) => {
+        {rows.map(({ id, userId, section: sec, text, thumb, follow }) => {
+          const person = DEMO_USER_BY_ID[userId];
           const head = sec !== last; last = sec;
-          const on = store.following.includes(user);
+          const on = store.following.includes(userId);
           return (
-            <View key={i}>
+            <View key={id}>
               {head && <Txt s={15} w="700" style={{ marginTop: z(18), marginBottom: z(10) }}>{sec}</Txt>}
               <View style={st.cnRow}>
-                <Img name="av_nonla" style={{ width: z(52), height: z(52), borderRadius: z(26) }} />
+                <Img name={person.avatar} style={{ width: z(52), height: z(52), borderRadius: z(26) }} />
                 <View style={{ flex: 1, marginLeft: z(6) }}>
-                  <Txt s={15}><Txt s={15} w="700">{user}</Txt>{text}</Txt>
-                  <Txt s={12} c="#777" style={{ marginTop: z(12) }}>{time}</Txt>
+                  <Txt s={15}><Txt s={15} w="700">{person.name}</Txt>{text}</Txt>
+                  <Txt s={11} c="#777" style={{ marginTop: z(10) }}>Thông báo minh họa</Txt>
                 </View>
                 {thumb && <Img name={thumb} style={{ width: z(48), height: z(56), borderRadius: z(6) }} />}
                 {follow && (
-                  <Press label="Theo dõi" onPress={() => store.update(s => ({ following: on ? s.following.filter(f => f !== user) : [...s.following, user] }))} style={[st.followBtn, on && { backgroundColor: '#bbb' }]}>
+                  <Press label={`${on ? 'Bỏ theo dõi' : 'Theo dõi'} ${person.name}`} onPress={() => store.update(s => ({ following: on ? s.following.filter(f => f !== userId) : [...s.following, userId] }))} style={[st.followBtn, on && { backgroundColor: '#bbb' }]}>
                     <Txt s={15} c={C.white}>{on ? 'Đã theo dõi' : 'Theo dõi'}</Txt>
                   </Press>
                 )}
@@ -332,7 +334,7 @@ export function Messages() {
       {FRIENDS.slice(0, 3).map(f => <Press key={f.id || f.avatar} label={f.name} onPress={() => openChat(f)} style={{ alignItems: 'center', width: z(80), paddingTop: z(28) }}><Img name={f.avatar} style={{ width: z(76), height: z(76), borderRadius: z(38) }} /><Txt s={13} style={{ marginTop: z(4) }}>{f.name}</Txt></Press>)}
     </ScrollView>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: z(26), marginTop: z(24), marginBottom: z(10) }}><Txt s={14} w="700">Tin nhắn</Txt><Press label="Trò chơi" onPress={() => nav.go('games')}><Txt s={14} w="700" c={C.green}>Trò chơi</Txt></Press></View>
-    <Txt s={11} c="#788878" style={{ marginHorizontal: z(26), marginBottom: z(8) }}>Hội thoại được lưu trên thiết bị. Chưa kết nối gửi tin trực tuyến.</Txt>
+    <Txt s={11} c="#788878" style={{ marginHorizontal: z(26), marginBottom: z(8) }}>5 hồ sơ minh họa. Hội thoại được lưu trên thiết bị, chưa kết nối gửi tin trực tuyến.</Txt>
     {shown.map(f => {
       const messages = store.conversations?.[f.id || f.avatar] ?? [];
       const last = messages.at(-1);
@@ -345,10 +347,11 @@ export function Messages() {
 
 export function Chat() {
   const nav = useNav(); const store = useStore();
-  const avatar = nav.route.params.avatar ?? 'av_red';
-  const recipientId = nav.route.params.recipientId ?? avatar;
-  const friend = FRIENDS.find(f => (f.id || f.avatar) === recipientId || f.avatar === avatar);
-  const name = nav.route.params.name ?? friend?.name ?? 'Bạn bè';
+  const route = nav.route.params ?? {};
+  const friend = route.recipientId ? resolveDemoUser(route.recipientId) : resolveDemoUser(route.avatar) || resolveDemoUser(route.name) || (!route.avatar && !route.name ? DEMO_SELF : null);
+  const avatar = friend?.avatar ?? route.avatar ?? DEMO_SELF.avatar;
+  const recipientId = friend?.id ?? route.recipientId ?? avatar;
+  const name = friend?.name ?? route.name ?? 'Hội thoại đã lưu';
   const sharedPost = nav.route.params.sharedPost ?? null;
   const shareId = nav.route.params.shareId ?? (sharedPost ? `shared_${sharedPost.id || 'post'}` : null);
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
@@ -413,7 +416,7 @@ export function Chat() {
   return <Screen nav={false}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(14), height: z(68), borderBottomWidth: 1, borderBottomColor: '#edf1ed' }}><Press label="Quay lại" onPress={nav.back} style={{ padding: z(5) }}><Icon name="chevron-back" size={24} /></Press><Img name={avatar} style={{ width: z(46), height: z(46), borderRadius: z(23), marginLeft: z(5) }} /><View style={{ flex: 1, marginLeft: z(10) }}><Txt s={15} w="700">{name}</Txt><Txt s={11} c="#849184" style={{ marginTop: z(3) }}>Hội thoại trên thiết bị</Txt></View><Press label="Mở cuộc gọi điện thoại" onPress={() => showCall('phone')} style={{ padding: z(8) }}><Icon name="call-outline" size={22} color={C.greenDark} /></Press><Press label="Mở liên kết gọi video" onPress={() => showCall('video')} style={{ padding: z(8) }}><Icon name="videocam-outline" size={24} color={C.greenDark} /></Press></View>
     <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} contentContainerStyle={{ paddingHorizontal: z(18), paddingBottom: z(20) }} keyboardShouldPersistTaps="handled">
-      <View style={{ alignItems: 'center', paddingTop: z(24), paddingBottom: z(12) }}><Img name={avatar === 'av_red' ? 'av_red_big' : avatar} style={{ width: z(100), height: z(100), borderRadius: z(50) }} /><Txt s={17} w="700" style={{ marginTop: z(10) }}>{name}</Txt><Txt s={11} c="#819181" center style={{ marginTop: z(8), maxWidth: z(290) }}>Tin nhắn và ảnh được lưu ở đây, chưa gửi đến thiết bị khác.</Txt></View>
+      <View style={{ alignItems: 'center', paddingTop: z(24), paddingBottom: z(12) }}><Img name={avatar === 'av_red' ? 'av_red_big' : avatar} style={{ width: z(100), height: z(100), borderRadius: z(50) }} /><Txt s={17} w="700" style={{ marginTop: z(10) }}>{name}</Txt>{friend && <Txt s={12} c={C.greenDark} style={{ marginTop: z(6) }}>{friend.role} · Hồ sơ minh họa</Txt>}<Txt s={11} c="#819181" center style={{ marginTop: z(8), maxWidth: z(290) }}>Tin nhắn và ảnh được lưu ở đây, chưa gửi đến thiết bị khác.</Txt></View>
       {msgs.length === 0 && <View style={st.emptyBox}><Txt s={14} c="#7b8b7c">Viết lời chào đầu tiên 🌱</Txt></View>}
       {msgs.map(([kind, payload, metadata], i) => {
         const me = !['them', 'them-link'].includes(kind);
@@ -478,7 +481,10 @@ export function PasscodeSettings() {
   };
   return <Screen nav={false}><WhiteHeader title="Mật mã ứng dụng" size={25} /><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><Scroll pad={45} keyboardShouldPersistTaps="handled" contentStyle={{ paddingHorizontal: z(28) }}>
     <View style={{ alignItems: 'center', marginVertical: z(24) }}><Icon name="lock-closed-outline" size={44} color={C.green} /><Txt s={18} w="600" style={{ marginTop: z(14) }}>{store.account?.hasPasscode ? 'Khóa ứng dụng đang bật' : 'Khóa ứng dụng đang tắt'}</Txt></View>
-    {!store.account ? <><InlineNotice text="Đăng nhập tài khoản trên thiết bị để thiết lập mật mã." /><Btn title="Đến đăng nhập" onPress={() => nav.reset('login')} h={44} s={14} style={{ marginTop: z(20) }} /></> : <>
+    {!store.account ? <><InlineNotice text="Đăng nhập tài khoản trên thiết bị để thiết lập mật mã." /><Btn title="Đến đăng nhập" onPress={() => nav.reset('login')} h={44} s={14} style={{ marginTop: z(20) }} /></> : store.account.provider === 'google' ? <>
+      <Txt s={15} w="600" center>Đăng nhập bằng Google</Txt><Txt s={13} c="#718371" center style={{ marginTop: z(14), lineHeight: z(20) }}>Khóa bằng mật mã hiện chỉ dùng với tài khoản tạo bằng email và mật khẩu trong ứng dụng. Tài khoản Google chưa hỗ trợ thiết lập này.</Txt>
+      <Btn title="Quay lại cài đặt" onPress={nav.back} h={44} s={14} style={{ marginTop: z(22) }} />
+    </> : <>
       <Txt s={13} c="#718371">Dùng 6 chữ số để mở lại ứng dụng. Nếu quên mật mã, bạn có thể đăng nhập lại bằng mật khẩu tài khoản.</Txt>
       <LocalField label="Mật khẩu tài khoản" value={password} onChangeText={setPassword} secureTextEntry placeholder="Mật khẩu hiện tại" editable={!busy} />
       <LocalField label="Mật mã mới" value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} placeholder="6 chữ số" editable={!busy} />
@@ -498,7 +504,7 @@ export function UnlockScreen() {
     <View style={{ alignItems: 'center', marginBottom: z(24) }}><View style={{ width: z(88), height: z(88), borderRadius: z(28), backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' }}><Icon name="leaf" size={48} color="#fff" /></View><Txt s={27} w="700" c={C.greenDark} style={{ marginTop: z(20) }}>Chào {store.user.name}</Txt><Txt s={14} c="#6e816e" center style={{ marginTop: z(10) }}>Nhập mật mã để tiếp tục hành trình xanh.</Txt></View>
     <TextInput accessibilityLabel="Mật mã mở khóa" value={code} onChangeText={value => setCode(value.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} autoFocus placeholder="••••••" placeholderTextColor="#abc2aa" style={[st.input, { height: z(60), fontSize: z(26), textAlign: 'center', letterSpacing: z(12), borderRadius: z(16), borderColor: '#b1d1a5' }]} onSubmitEditing={unlock} editable={!busy} />
     {!!error && <InlineNotice text={error} />}<Btn title={busy ? 'Đang mở…' : 'Mở khóa'} onPress={unlock} disabled={busy || code.length !== 6} h={48} s={16} style={{ marginTop: z(20) }} />
-    <Press label="Đăng nhập lại bằng mật khẩu" onPress={async () => { await store.logout(); nav.reset('login'); }} disabled={busy} style={{ alignSelf: 'center', padding: z(20), marginTop: z(10) }}><Txt s={13} c={C.greenDark}>Quên mật mã? Đăng nhập lại</Txt></Press>
+    <Press label={store.account?.provider === 'google' ? 'Đăng nhập lại bằng Google' : 'Đăng nhập lại bằng mật khẩu'} onPress={async () => { await store.logout(); nav.reset('login'); }} disabled={busy} style={{ alignSelf: 'center', padding: z(20), marginTop: z(10) }}><Txt s={13} c={C.greenDark}>Quên mật mã? Đăng nhập lại</Txt></Press>
   </Scroll></KeyboardAvoidingView></Screen>;
 }
 function LocalField({ label, ...props }) { return <View style={{ marginTop: z(22) }}><Txt s={14} w="500">{label}</Txt><TextInput accessibilityLabel={label} autoCapitalize="none" autoCorrect={false} placeholderTextColor="#91a091" style={st.input} {...props} /></View>; }

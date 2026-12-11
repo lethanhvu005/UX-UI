@@ -3,50 +3,160 @@ import { Image, Linking, PanResponder, Platform, ScrollView, StyleSheet, View } 
 import Svg, { Line, Polyline } from 'react-native-svg';
 import { Icon, Press, Txt } from '../ui';
 import { useTheme } from '../theme';
-import { DEFAULT_VIEW, clampZoom, screenPosition, shiftCenter, visibleTiles } from '../services/mapMath';
+import { DEFAULT_VIEW, clampZoom, screenPosition } from '../services/mapMath';
 import { validCoordinates } from '../services/places';
 import { getBinVisual } from '../services/binCatalog';
 import { clusterMapMarkers, focusMarkerCluster, separateSelectedMarkers } from '../services/markerClusters';
+import { beginMapGesture, coordinateAtPoint, moveMapGesture, normalizeMapCamera, tileSnapshotLayout, touchGeometry, visibleTileSnapshot } from '../services/mapInteraction';
 import { BinIcon, binObservationLabel } from './BinIcon';
 
 const TILE_TEMPLATE = process.env.EXPO_PUBLIC_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const tileUri = tile => TILE_TEMPLATE.replace('{z}',tile.z).replace('{x}',tile.x).replace('{y}',tile.y);
-const span = touches => touches.length < 2 ? 0 : Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
-export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, markers = [], selectedId, onSelect, origin, route, observations = {}, showLabels = false, pickMode = false, onPick, onClusterPickerChange, style }) {
+const sameCamera = (a,b) => a.latitude===b.latitude&&a.longitude===b.longitude&&a.zoom===b.zoom;
+const webTouchStyle = Platform.OS==='web'?{touchAction:'none',userSelect:'none'}:null;
+function eventPoints(event,bounds,released=false) {
+  const native=event.nativeEvent??event;
+  const touches=native.touches?.length?Array.from(native.touches):released&&native.changedTouches?.length?Array.from(native.changedTouches):native.touches?[]:[native];
+  return touches.map(touch=>({
+    x:bounds&&Number.isFinite(touch.pageX)?touch.pageX-bounds.x:touch.locationX??native.locationX,
+    y:bounds&&Number.isFinite(touch.pageY)?touch.pageY-bounds.y:touch.locationY??native.locationY,
+  })).filter(point=>Number.isFinite(point.x)&&Number.isFinite(point.y));
+}
+const MapTile=React.memo(function MapTile({tile,onResult}) {
+  // Stable source objects keep native Image from resetting during camera renders.
+  const source=useMemo(()=>Platform.OS==='web'?{uri:tile.uri}:{uri:tile.uri,headers:{'User-Agent':'GreenSteps/1.3.1 (+https://github.com/lethanhvu005/UX-UI)'},cache:'default'},[tile.uri]);
+  return <Image pointerEvents="none" source={source} resizeMode="stretch" style={{position:'absolute',left:tile.left,top:tile.top,width:256.5,height:256.5}} onLoad={()=>onResult(tile.uri,'loaded')} onError={()=>onResult(tile.uri,'failed')}/>;
+});
+export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, onCameraMove, markers = [], selectedId, onSelect, origin, route, observations = {}, showLabels = false, pickMode = false, onPick, onLongPress, onClusterPickerChange, style }) {
   const { dark } = useTheme();
   const [size,setSize] = useState({width:390,height:320});
-  const [camera,setCamera] = useState(viewport);
-  const [failed,setFailed] = useState(false);
+  const [camera,setCamera] = useState(()=>normalizeMapCamera(viewport));
+  const [tileFrame,setTileFrame] = useState(null);
+  const [tileStats,setTileStats] = useState({pending:0,failed:0});
+  const [loadHint,setLoadHint] = useState(false);
+  const [slowTiles,setSlowTiles] = useState(false);
   const [retry,setRetry] = useState(0);
   const [expandedIds,setExpandedIds] = useState(null);
   const pickerChange=useRef(onClusterPickerChange);
   pickerChange.current=onClusterPickerChange;
-  const latest=useRef({camera,viewport,onViewportChange,size,pickMode,onPick});
-  latest.current={camera,viewport,onViewportChange,size,pickMode,onPick};
-  const gesture=useRef(null);
-  useEffect(()=>{if(validCoordinates(viewport))setCamera({...viewport,zoom:clampZoom(viewport.zoom)});},[viewport.latitude,viewport.longitude,viewport.zoom]);
-  const update = next => {setExpandedIds(null);setCamera(next); latest.current.onViewportChange?.(next);};
+  const latest=useRef({onViewportChange,onCameraMove,pickMode,onPick,onLongPress});
+  latest.current={onViewportChange,onCameraMove,pickMode,onPick,onLongPress};
+  const cameraRef=useRef(camera), sizeRef=useRef(size), gesture=useRef(null);
+  const surfaceRef=useRef(null), surfaceBounds=useRef(null), hasLayout=useRef(false);
+  const settleTimer=useRef(null), holdTimer=useRef(null), mounted=useRef(true), lastRetry=useRef(0);
+  const frameRef=useRef(null), tileResults=useRef(new Map());
+  const refreshTileStats=()=>{
+    if(!mounted.current)return;
+    let pending=0,failed=0;
+    for(const tile of frameRef.current?.tiles??[]){const status=tileResults.current.get(tile.uri);if(status==='failed')failed++;else if(status!=='loaded')pending++;}
+    setTileStats(previous=>previous.pending===pending&&previous.failed===failed?previous:{pending,failed});
+  };
+  const tileResult=useMemo(()=>(uri,status)=>{
+    if(!mounted.current)return;
+    tileResults.current.set(uri,status);
+    // Remember a small set of completed requests; the platform HTTP cache owns
+    // the image data. No offscreen images are downloaded to populate this set.
+    while(tileResults.current.size>128)tileResults.current.delete(tileResults.current.keys().next().value);
+    refreshTileStats();
+  },[]);
+  const queueTiles=(delay=120)=>{
+    clearTimeout(settleTimer.current);
+    if(!hasLayout.current)return;
+    settleTimer.current=setTimeout(()=>{
+      if(!mounted.current||gesture.current)return;
+      const currentSize=sizeRef.current;
+      const frame=visibleTileSnapshot(cameraRef.current,currentSize.width,currentSize.height);
+      frame.tiles=frame.tiles.map(tile=>({...tile,uri:tileUri(tile)}));
+      frameRef.current=frame;setTileFrame(frame);refreshTileStats();
+    },delay);
+  };
+  const moveCamera=next=>{
+    const value=normalizeMapCamera(next);
+    if(!sameCamera(cameraRef.current,value)){cameraRef.current=value;setCamera(value);latest.current.onCameraMove?.(value);}
+    return value;
+  };
+  const update=next=>{setExpandedIds(null);const value=moveCamera(next);latest.current.onViewportChange?.(value);queueTiles();};
+  const measureSurface=()=>surfaceRef.current?.measureInWindow?.((x,y)=>{if(Number.isFinite(x)&&Number.isFinite(y))surfaceBounds.current={x,y};});
+  const handleLayout=event=>{
+    const {width,height}=event.nativeEvent.layout;if(width<=0||height<=0)return;
+    const next={width,height};sizeRef.current=next;hasLayout.current=true;
+    setSize(previous=>previous.width===width&&previous.height===height?previous:next);
+    measureSurface();queueTiles(0);
+  };
+  useEffect(()=>{
+    if(!validCoordinates(viewport)||gesture.current)return;
+    const next=normalizeMapCamera(viewport);
+    if(!sameCamera(cameraRef.current,next)){cameraRef.current=next;setCamera(next);queueTiles();}
+  },[viewport.latitude,viewport.longitude,viewport.zoom]);
+  useEffect(()=>{mounted.current=true;if(hasLayout.current)queueTiles(0);return()=>{mounted.current=false;clearTimeout(settleTimer.current);clearTimeout(holdTimer.current);};},[]);
+  useEffect(()=>{
+    setLoadHint(false);setSlowTiles(false);
+    if(!tileStats.pending)return;
+    const hint=setTimeout(()=>setLoadHint(true),700),slow=setTimeout(()=>setSlowTiles(true),8000);
+    return()=>{clearTimeout(hint);clearTimeout(slow);};
+  },[tileStats.pending]);
+  const rebaseTouches=event=>{
+    const active=gesture.current;if(!active)return;
+    const points=eventPoints(event,active.bounds),dimensions=sizeRef.current;
+    if(points.length&&points.length!==active.basis?.geometry.count){
+      active.basis=beginMapGesture(cameraRef.current,points,dimensions.width,dimensions.height);
+      active.moved=true;clearTimeout(holdTimer.current);
+    }
+  };
+  const finishGesture=(event,terminated=false)=>{
+    const active=gesture.current;if(!active)return;
+    clearTimeout(holdTimer.current);
+    const dimensions=sizeRef.current,points=eventPoints(event,active.bounds,true);
+    if(active.moved&&!terminated){const last=moveMapGesture(active.basis,points,dimensions.width,dimensions.height);if(last)moveCamera(last);}
+    gesture.current=null;
+    if(!terminated&&!active.moved&&!active.held&&latest.current.pickMode&&points.length===1){
+      const coordinate=coordinateAtPoint(cameraRef.current,points[0],dimensions.width,dimensions.height);
+      const value=moveCamera({...coordinate,zoom:cameraRef.current.zoom});
+      latest.current.onViewportChange?.(value);latest.current.onPick?.(coordinate);
+    }else if(active.moved)latest.current.onViewportChange?.(cameraRef.current);
+    queueTiles();
+  };
   const responder=useMemo(()=>PanResponder.create({
-    onStartShouldSetPanResponder:()=>false,
-    onMoveShouldSetPanResponder:(event,g)=>Math.abs(g.dx)+Math.abs(g.dy)>5||event.nativeEvent.touches.length>1,
-    onPanResponderGrant:event=>{setExpandedIds(null);gesture.current={camera:{...latest.current.camera},distance:span(event.nativeEvent.touches)};},
-    onPanResponderMove:(event,g)=>{
-      const initial=gesture.current; if(!initial)return;
-      const distance=span(event.nativeEvent.touches);
-      if(distance&&!initial.distance) initial.distance=distance;
-      const delta=distance&&initial.distance ? Math.round(Math.log2(distance/initial.distance)) : 0;
-      const zoom=clampZoom(initial.camera.zoom+delta);
-      const next={...shiftCenter(initial.camera,zoom,g.dx,g.dy),zoom};
-      latest.current.camera=next; setCamera(next);
+    // Bubble at touch-start gives marker Pressables priority, but immediately
+    // owns blank-map touches before a parent Modal/ScrollView can steal a drag.
+    onStartShouldSetPanResponder:()=>true,
+    onStartShouldSetPanResponderCapture:event=>{measureSurface();return (event.nativeEvent.touches?.length??0)>1;},
+    onMoveShouldSetPanResponder:(event,g)=>Math.abs(g.dx)+Math.abs(g.dy)>4||(event.nativeEvent.touches?.length??0)>1,
+    onMoveShouldSetPanResponderCapture:(event,g)=>Math.abs(g.dx)+Math.abs(g.dy)>4||(event.nativeEvent.touches?.length??0)>1,
+    onPanResponderGrant:event=>{
+      clearTimeout(settleTimer.current);clearTimeout(holdTimer.current);setExpandedIds(null);
+      const native=event.nativeEvent;
+      // In pick mode the empty map is the touch target, so this also handles a
+      // modal moving after keyboard dismissal before measureInWindow returns.
+      const bounds=latest.current.pickMode&&[native.pageX,native.pageY,native.locationX,native.locationY].every(Number.isFinite)
+        ?{x:native.pageX-native.locationX,y:native.pageY-native.locationY}:surfaceBounds.current;
+      const points=eventPoints(event,bounds),dimensions=sizeRef.current;
+      const basis=beginMapGesture(cameraRef.current,points,dimensions.width,dimensions.height);
+      gesture.current={basis,bounds,moved:points.length>1,held:false};
+      if(!latest.current.pickMode&&latest.current.onLongPress&&points.length===1){
+        const coordinate=coordinateAtPoint(cameraRef.current,points[0],dimensions.width,dimensions.height);
+        holdTimer.current=setTimeout(()=>{const active=gesture.current;if(active&&!active.moved){active.held=true;latest.current.onLongPress?.(coordinate);}},550);
+      }
     },
-    onPanResponderRelease:()=>{if(gesture.current)latest.current.onViewportChange?.(latest.current.camera);gesture.current=null;},
-    onPanResponderTerminate:()=>{if(gesture.current)latest.current.onViewportChange?.(latest.current.camera);gesture.current=null;},
+    onPanResponderStart:rebaseTouches,
+    onPanResponderEnd:rebaseTouches,
+    onPanResponderMove:event=>{
+      const active=gesture.current;if(!active?.basis)return;
+      const points=eventPoints(event,active.bounds),geometry=touchGeometry(points),dimensions=sizeRef.current;
+      if(!geometry)return;
+      if(geometry.count!==active.basis.geometry.count){rebaseTouches(event);return;}
+      if(!active.moved&&Math.hypot(geometry.x-active.basis.geometry.x,geometry.y-active.basis.geometry.y)<=4)return;
+      active.moved=true;clearTimeout(holdTimer.current);
+      const next=moveMapGesture(active.basis,points,dimensions.width,dimensions.height);if(next)moveCamera(next);
+    },
+    onPanResponderRelease:event=>finishGesture(event),
+    onPanResponderTerminate:event=>finishGesture(event,true),
     onPanResponderTerminationRequest:()=>false,
+    onShouldBlockNativeResponder:()=>true,
   }),[]);
-  const tiles=visibleTiles(camera,camera.zoom,size.width,size.height);
+  const tileLayout=tileSnapshotLayout(tileFrame,camera,size.width,size.height);
   const project=coord=>screenPosition(coord,camera,camera.zoom,size.width,size.height);
   const points=route?.coordinates?.map(project).map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const sourceFor=tile=>Platform.OS==='web'?{uri:tileUri(tile)}:{uri:tileUri(tile),headers:{'User-Agent':'GreenSteps/1.3 (bin finder)'},cache:'default'};
   const markerViews=useMemo(()=>separateSelectedMarkers(clusterMapMarkers(markers,{viewport:camera,width:size.width,height:size.height,selectedId}),size.width,size.height),[markers,camera.latitude,camera.longitude,camera.zoom,size.width,size.height,selectedId]);
   const selectedMarker=markerViews.find(group=>group.selected);
   const selectedPlace=selectedMarker?.places[0];
@@ -61,10 +171,16 @@ export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, marker
     update(focusMarkerCluster(group,camera,size.width,size.height));
   };
   const selectPlace=place=>{setExpandedIds(null);onSelect?.(place);};
+  const retryTiles=()=>{
+    if(Date.now()-lastRetry.current<1500)return;
+    lastRetry.current=Date.now();
+    for(const tile of frameRef.current?.tiles??[])tileResults.current.delete(tile.uri);
+    refreshTileStats();setRetry(value=>value+1);
+  };
   const ownPosition=validCoordinates(origin)?project(origin):null;
-  return <View style={[styles.frame,style]} onLayout={e=>setSize({width:e.nativeEvent.layout.width,height:e.nativeEvent.layout.height})}>
-    <View style={StyleSheet.absoluteFill} {...responder.panHandlers} accessibilityLabel="Bản đồ tương tác: kéo để di chuyển, dùng nút cộng trừ để thu phóng">
-      {tiles.map(tile=><Image key={`${retry}-${tile.key}`} pointerEvents="none" source={sourceFor(tile)} resizeMode="stretch" style={{position:'absolute',left:tile.left,top:tile.top,width:256.5,height:256.5}} onError={()=>setFailed(true)} />)}
+  return <View style={[styles.frame,style]} onLayout={handleLayout}>
+    <View ref={surfaceRef} collapsable={false} onLayout={measureSurface} style={[StyleSheet.absoluteFill,webTouchStyle]} {...responder.panHandlers} testID="recycling-map-surface" accessibilityLabel={pickMode?'Bản đồ tương tác: kéo hoặc chạm để chọn vị trí, dùng hai ngón tay để thu phóng':'Bản đồ tương tác: kéo để di chuyển, dùng hai ngón tay hoặc nút cộng trừ để thu phóng'}>
+      {tileFrame&&tileLayout&&<View pointerEvents="none" style={{position:'absolute',left:tileLayout.left,top:tileLayout.top,width:tileFrame.width,height:tileFrame.height,transform:[{scale:tileLayout.scale}]}}>{tileFrame.tiles.map(tile=><MapTile key={`${retry}-${tile.key}`} tile={tile} onResult={tileResult}/>)}</View>}
       {dark&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:'rgba(12,28,17,0.12)'}]}/>}
       {points&&<Svg pointerEvents="none" width={size.width} height={size.height} style={StyleSheet.absoluteFill}><Polyline points={points} stroke="#fff" strokeWidth={8} strokeLinejoin="round" strokeLinecap="round" fill="none"/><Polyline points={points} stroke="#287f49" strokeWidth={5} strokeLinejoin="round" strokeLinecap="round" fill="none"/></Svg>}
       {ownPosition&&<View pointerEvents="none" style={[styles.location,{left:ownPosition.x-10,top:ownPosition.y-10}]}/>}
@@ -73,24 +189,25 @@ export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, marker
         if(group.type==='cluster')return <Press key={group.id} label={camera.zoom>=19?`Xem ${group.count} địa điểm trùng vị trí`:`Phóng to cụm ${group.count} địa điểm`} onPress={()=>openCluster(group)} style={[styles.cluster,{left:group.displayX-26,top:group.displayY-26}]}><View style={styles.clusterInner}><Txt s={16} w="800" c="#fff">{group.count}</Txt><Txt s={8} w="600" c="#fff">điểm</Txt></View></Press>;
         const place=group.places[0], visual=getBinVisual(place), observation=observations[place.id], observed=binObservationLabel(observation);
         const markerSize=group.selected?42:38;
-        return <Press key={group.id} label={`Vị trí ${place.name} · ${visual.label}${observed?` · ${observed}`:''}`} onPress={()=>selectPlace(place)} style={[styles.marker,{left:group.displayX-(markerSize+4)/2,top:group.displayY-markerSize-5,width:markerSize+4,height:markerSize+8},group.selected&&styles.selectedMarker]}>
+        const completePin=visual.icon==='trash-outline';
+        return <Press key={group.id} label={`Vị trí ${place.name} · ${visual.label}${observed?` · ${observed}`:''}`} onPress={()=>selectPlace(place)} style={[styles.marker,{left:group.displayX-(markerSize+4)/2,top:group.displayY-markerSize-(completePin?0:5),width:markerSize+4,height:markerSize+8},group.selected&&styles.selectedMarker]}>
           {group.selected&&<View pointerEvents="none" style={[styles.halo,{width:markerSize+16,height:markerSize+16,borderRadius:(markerSize+16)/2,left:-6,top:-7}]}/>}
           <BinIcon place={place} size={markerSize} selected={group.selected} observation={observation}/>
-          <View pointerEvents="none" style={[styles.markerTail,{borderTopColor:visual.color}]}/>
+          {!completePin&&<View pointerEvents="none" style={[styles.markerTail,{borderTopColor:visual.color}]}/>}
         </Press>;
       })}
       {!pickMode&&showLabels&&camera.zoom>=18&&markerViews.length<=8&&markerViews.filter(group=>group.type==='marker'&&!group.selected).map(group=><View key={`label:${group.id}`} pointerEvents="none" style={[styles.smallLabel,{left:Math.max(6,Math.min(size.width-124,group.displayX-58)),top:Math.max(6,group.displayY-66),backgroundColor:dark?'#20362a':'rgba(255,255,255,0.96)'}]}><Txt s={10} w="600" c="#234b2e" numberOfLines={1}>{group.places[0].name}</Txt></View>)}
       {!pickMode&&selectedPlace&&<View pointerEvents="none" style={[styles.selectedLabel,{width:labelWidth,left:Math.max(12,Math.min(size.width-labelWidth-12,selectedMarker.displayX-labelWidth/2)),top:Math.max(10,Math.min(size.height-74,selectedMarker.displayY-98)),backgroundColor:dark?'#1d3024':'#fff'}]}><Txt s={11} w="700" c="#203a29" numberOfLines={2}>{selectedPlace.name}</Txt><Txt s={9} c="#4c7054" numberOfLines={1}>{getBinVisual(selectedPlace).label}</Txt></View>}
     </View>
     <View style={styles.zoom}>
-      <Press label="Phóng to bản đồ" onPress={()=>update({...camera,zoom:clampZoom(camera.zoom+1)})} disabled={camera.zoom>=19} style={styles.zoomButton}><Icon name="add" size={23} color="#254c2b"/></Press>
+      <Press label="Phóng to bản đồ" onPress={()=>update({...cameraRef.current,zoom:clampZoom(cameraRef.current.zoom+1)})} disabled={camera.zoom>=19} style={styles.zoomButton}><Icon name="add" size={23} color="#254c2b"/></Press>
       <View style={{height:1,backgroundColor:'#e0e9df'}}/>
-      <Press label="Thu nhỏ bản đồ" onPress={()=>update({...camera,zoom:clampZoom(camera.zoom-1)})} disabled={camera.zoom<=3} style={styles.zoomButton}><Icon name="remove" size={23} color="#254c2b"/></Press>
+      <Press label="Thu nhỏ bản đồ" onPress={()=>update({...cameraRef.current,zoom:clampZoom(cameraRef.current.zoom-1)})} disabled={camera.zoom<=3} style={styles.zoomButton}><Icon name="remove" size={23} color="#254c2b"/></Press>
     </View>
     {pickMode&&<View pointerEvents="none" style={styles.crosshair}><Icon name="add-circle-outline" size={38} color="#d93232"/></View>}
-    <View style={styles.scale}><Txt s={9} c="#304c36">Z{camera.zoom} · {camera.latitude.toFixed(4)}, {camera.longitude.toFixed(4)}</Txt></View>
+    <View pointerEvents="none" style={styles.scale}><Txt s={9} c="#304c36">Z{camera.zoom} · {camera.latitude.toFixed(4)}, {camera.longitude.toFixed(4)}</Txt></View>
     <Press label="Bản quyền OpenStreetMap" onPress={()=>Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})} style={styles.attribution}><Txt s={9} c="#274b30">© OpenStreetMap contributors</Txt></Press>
-    {failed&&<View style={styles.network}><Txt s={10} c="#704b20" style={{flex:1}}>Một phần nền bản đồ chưa tải được.</Txt><Press label="Tải lại nền bản đồ" onPress={()=>{setFailed(false);setRetry(n=>n+1);}} style={{padding:6}}><Txt s={10} w="700" c="#2e7d32">Thử lại</Txt></Press></View>}
+    {(tileStats.failed>0||loadHint)&&<View pointerEvents="box-none" style={styles.network}><View pointerEvents="none" style={{flex:1,paddingVertical:6}}><Txt s={10} c="#704b20" numberOfLines={2}>{tileStats.failed?'Nền chưa tải đủ. Bạn vẫn có thể kéo/chọn điểm.':slowTiles?'Nền đang tải chậm. Bạn vẫn có thể kéo/chọn điểm.':'Đang tải nền bản đồ…'}</Txt></View>{(tileStats.failed>0||slowTiles)&&<Press label="Tải lại nền bản đồ" onPress={retryTiles} style={{padding:7}}><Txt s={10} w="700" c="#2e7d32">Thử lại</Txt></Press>}</View>}
     {pickerVisible&&<View style={[styles.clusterPicker,{maxHeight:clusterPickerHeight,backgroundColor:dark?'#1d3024':'#fff'}]}>
       <View style={styles.clusterPickerHeader}><Txt s={12} w="700" style={{flex:1}}>Chọn địa điểm trong cụm</Txt><Press label="Đóng danh sách cụm" onPress={()=>setExpandedIds(null)} style={{padding:6}}><Icon name="close" size={19}/></Press></View>
       <ScrollView style={{maxHeight:Math.max(0,clusterPickerHeight-60)}} nestedScrollEnabled keyboardShouldPersistTaps="handled">{expandedPlaces.map(place=><Press key={place.id} label={`Chọn địa điểm ${place.name}`} onPress={()=>selectPlace(place)} style={styles.clusterPickerRow}><BinIcon place={place} size={30} observation={observations[place.id]}/><View style={{flex:1}}><Txt s={12} w="600" numberOfLines={2}>{place.name}</Txt><Txt s={10} c="#647d6b" numberOfLines={1}>{getBinVisual(place).label}</Txt></View><Icon name="chevron-forward" size={16} color="#4b6d52"/></Press>)}</ScrollView>

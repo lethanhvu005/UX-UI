@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { ApiError, DEFAULT_MODEL, generateReply } from './gemini.mjs';
+import { createGoogleVerifier, googleConfigurationReady, GOOGLE_CLIENTS } from './google.mjs';
 
 export const BODY_LIMIT = 128 * 1024;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,7 +47,8 @@ async function readJson(req) {
   catch { throw new ApiError(400, 'INVALID_REQUEST', 'Dữ liệu gửi lên không phải JSON hợp lệ.'); }
 }
 
-export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, allowedOrigins = [], limitPerMinute = 15 } = {}) {
+export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000 } = {}) {
+  const verifyGoogle = googleVerifier || createGoogleVerifier({ webClientId: googleWebClientId, iosClientId: googleIosClientId, timeoutMs: googleTimeoutMs });
   const rateWindows = new Map();
   let concurrent = 0;
   const server = http.createServer(async (req, res) => {
@@ -57,11 +59,11 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
       res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
       return res.end();
     }
-    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.2.0', configured: !!apiKey.trim(), model }, origin);
-    if (req.method !== 'POST' || pathname !== '/api/chat') return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Đường dẫn không tồn tại.' } }, origin);
+    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.3.1', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId) }, origin);
+    if (req.method !== 'POST' || !['/api/chat', '/api/auth/google'].includes(pathname)) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Đường dẫn không tồn tại.' } }, origin);
     const now = Date.now();
     for (const [key, window] of rateWindows) if (window.until <= now) rateWindows.delete(key);
-    const ip = req.socket.remoteAddress ?? 'unknown';
+    const ip = `${pathname}:${req.socket.remoteAddress ?? 'unknown'}`;
     const window = rateWindows.get(ip) ?? { count: 0, until: now + 60000 };
     if (window.count >= limitPerMinute || concurrent >= 3) return send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Đang có nhiều yêu cầu. Chờ một chút rồi gửi lại.', retryAfter: Math.max(1, Math.ceil((window.until - now) / 1000)) } }, origin);
     window.count++;
@@ -73,7 +75,9 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
     res.once('close', cancel);
     try {
       const body = await readJson(req);
-      const reply = await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
+      const reply = pathname === '/api/auth/google'
+        ? await verifyGoogle(body, { signal: abort.signal })
+        : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
       send(res, 200, reply, origin);
     } catch (error) {
       const issue = error instanceof ApiError ? error : new ApiError(500, 'UPSTREAM_UNAVAILABLE', 'Máy chủ chưa xử lý được yêu cầu. Hãy thử lại.');
@@ -93,7 +97,7 @@ export async function startGateway({ env = process.env } = {}) {
   if (existsSync(path.join(root, '.env.local'))) process.loadEnvFile(path.join(root, '.env.local'));
   const port = Number(env.API_PORT || 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('API_PORT phải là số từ 1 đến 65535.');
-  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean) });
+  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean) });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.API_HOST || '0.0.0.0', resolve); });
   return { server, port, configured: !!env.GEMINI_API_KEY?.trim(), model: env.GEMINI_MODEL || DEFAULT_MODEL };
 }

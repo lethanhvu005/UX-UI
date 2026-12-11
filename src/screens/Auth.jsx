@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
 import { LinearGradient } from '../primitives';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { C, z, shadow } from '../theme';
 import { Icon, Press, Txt, Screen, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
 import { passwordError, registrationErrors, validEmail } from '../services/auth';
+import { googleSignInAvailability } from '../services/googleSignIn';
 
 // Keep the original green card / pill tabs. Local account behavior is explicit.
 export function Auth({ mode = 'login' }) {
@@ -20,9 +21,13 @@ export function Auth({ mode = 'login' }) {
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
+  const googleRequest = useRef(null);
+  const googleAvailability = googleSignInAvailability();
+  useEffect(() => () => googleRequest.current?.abort(), []);
   const submit = async () => {
     if (busy) return;
     const next = isLogin ? {
@@ -50,6 +55,19 @@ export function Auth({ mode = 'login' }) {
     catch { setMessage('Chưa mở được bản trải nghiệm. Vui lòng thử lại.'); }
     finally { setBusy(false); }
   };
+  const googleLogin = async () => {
+    if (busy) return;
+    if (!googleAvailability.available) { setMessage(googleAvailability.message); return; }
+    const controller = new AbortController(); googleRequest.current = controller;
+    setBusy(true); setGoogleBusy(true); setMessage(''); setErrors({});
+    try {
+      const result = await store.loginGoogle({ remember, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (!result?.ok) { if (!result?.cancelled) setMessage(result?.message || 'Chưa đăng nhập được với Google.'); return; }
+      nav.reset('home');
+    } catch { if (!controller.signal.aborted) setMessage('Chưa đăng nhập được với Google. Vui lòng thử lại.'); }
+    finally { googleRequest.current = null; setBusy(false); setGoogleBusy(false); }
+  };
   return (
     <LinearGradient colors={[C.green, '#c1fd67']} style={{ flex: 1 }}>
       <StatusBar style="light" />
@@ -63,7 +81,7 @@ export function Auth({ mode = 'login' }) {
                   <Tab title="Đăng nhập" active={isLogin} disabled={busy} onPress={() => !isLogin && nav.replace('login')} />
                   <Tab title="Đăng ký" active={!isLogin} disabled={busy} onPress={() => isLogin && nav.replace('register')} />
                 </View>
-                <Txt s={11} c="#648064" center style={{ marginTop: z(18) }}>Tài khoản lưu riêng trên thiết bị này</Txt>
+                <Txt s={11} c="#648064" center style={{ marginTop: z(18) }}>Dữ liệu tài khoản lưu riêng trên thiết bị này</Txt>
                 {isLogin && nav.route.params?.created && <Notice text="Tạo tài khoản thành công. Bạn có thể đăng nhập ngay." success />}
                 {!isLogin && <Field label="Tên" value={name} onChangeText={setName} placeholder="Tên của bạn" error={errors.name} editable={!busy} autoCapitalize="words" />}
                 <Field label="Email" value={email} onChangeText={setEmail} placeholder="ban@example.com" keyboardType="email-address" error={errors.email} editable={!busy} />
@@ -77,11 +95,12 @@ export function Auth({ mode = 'login' }) {
                   <Press label="Quên mật khẩu" onPress={() => nav.go('forgotPassword', { email })} disabled={busy} style={{ paddingVertical: z(10) }}><Txt s={12} c={C.greenDark} style={{ textDecorationLine: 'underline' }}>Quên mật khẩu?</Txt></Press>
                 </View>}
                 {!!message && <Notice text={message} />}
-                <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy} onPress={submit} />
+                <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy && !googleBusy} disabled={busy} onPress={submit} />
                 {isLogin && <>
                   <View style={s.orRow}><View style={s.line} /><Txt s={12} c="#889688">Hoặc</Txt><View style={s.line} /></View>
-                  <Press label="Đăng nhập Google chưa được kết nối" disabled style={[s.google, { opacity: 0.55 }]}><Icon name="logo-google" size={18} color="#4285F4" /><Txt s={14}>Đăng nhập với Google</Txt></Press>
-                  <Txt s={10} c="#748174" center style={{ marginTop: z(6) }}>Google chưa được kết nối trong phiên bản này.</Txt>
+                  <Press label="Đăng nhập với Google" onPress={googleLogin} disabled={busy || !googleAvailability.available} style={[s.google, (busy || !googleAvailability.available) && { opacity: 0.55 }]}>{googleBusy ? <ActivityIndicator size="small" color="#4285F4" /> : <Icon name="logo-google" size={18} color="#4285F4" />}<Txt s={14}>{googleBusy ? 'Đang xác thực…' : 'Đăng nhập với Google'}</Txt></Press>
+                  <Txt s={10} c="#748174" center style={{ marginTop: z(6), lineHeight: z(15) }}>{googleAvailability.message}</Txt>
+                  {googleAvailability.available && <Txt s={10} c="#748174" center style={{ marginTop: z(6) }}>Hồ sơ Google và hồ sơ đăng ký bằng mật khẩu được lưu riêng.</Txt>}
                   <Press label="Dùng thử giao diện" onPress={demo} disabled={busy} style={s.demo}><Icon name="leaf-outline" size={18} color={C.greenDark} /><Txt s={14} w="600" c={C.greenDark}>Dùng thử giao diện</Txt></Press>
                 </>}
                 <Press label={isLogin ? 'Mở đăng ký' : 'Mở đăng nhập'} onPress={() => nav.replace(isLogin ? 'register' : 'login')} disabled={busy} style={{ marginTop: z(20), alignSelf: 'center', paddingVertical: z(8) }}>
@@ -128,7 +147,7 @@ export function ForgotPassword() {
         {recovery ? <RecoveryCode code={recovery} onDone={() => nav.reset('login', { email })} title="Đã đổi mật khẩu" /> : <>
           <View style={s.illustration}><Icon name="key-outline" size={42} color={C.greenDark} /></View>
           <Txt s={15} center style={{ marginBottom: z(8) }}>Dùng mã khôi phục bạn đã lưu khi tạo tài khoản.</Txt>
-          <Txt s={12} c="#6a786a" center>Phiên bản này lưu tài khoản trên thiết bị; không gửi email đặt lại mật khẩu.</Txt>
+          <Txt s={12} c="#6a786a" center>Tài khoản bằng mật khẩu được lưu trên thiết bị; không gửi email đặt lại mật khẩu. Tài khoản đăng nhập bằng Google dùng chức năng khôi phục của Google.</Txt>
           <Field label="Email" value={email} onChangeText={setEmail} placeholder="ban@example.com" keyboardType="email-address" editable={!busy} />
           <Field label="Mã khôi phục" value={code} onChangeText={setCode} placeholder="XXXXXXXX-XXXXXXXX-…" autoCapitalize="characters" editable={!busy} />
           <Field label="Mật khẩu mới" value={pass} onChangeText={setPass} secure={!show} editable={!busy} placeholder="Ít nhất 8 ký tự, có chữ và số" right={<Press label="Hiện hoặc ẩn mật khẩu" onPress={() => setShow(v => !v)} style={s.eye}><Icon name={show ? 'eye-outline' : 'eye-off-outline'} size={20} /></Press>} />
@@ -155,8 +174,12 @@ export function ChangePassword() {
     catch (error) { setMessage(error.message || 'Không lưu được thay đổi.'); }
     finally { setBusy(false); }
   };
-  return <Screen nav={false}><WhiteHeader title="Thay đổi mật khẩu" size={25} /><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ padding: z(28) }} keyboardShouldPersistTaps="handled">
-    {!store.account ? <><Notice text="Tạo hoặc đăng nhập tài khoản trên thiết bị để sử dụng tính năng này." /><Action title="Đến đăng nhập" onPress={() => nav.reset('login')} /></> : done ? <><View style={s.illustration}><Icon name="checkmark-circle" size={48} color={C.green} /></View><Txt s={20} w="700" center>Đã đổi mật khẩu</Txt><Txt s={14} center style={{ marginTop: z(10) }}>Lần đăng nhập sau, hãy dùng mật khẩu mới.</Txt><Action title="Hoàn tất" onPress={nav.back} /></> : <>
+  return <Screen nav={false}><WhiteHeader title={store.account?.provider === 'google' ? 'Bảo mật tài khoản' : 'Thay đổi mật khẩu'} size={25} /><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ padding: z(28) }} keyboardShouldPersistTaps="handled">
+    {!store.account ? <><Notice text="Tạo hoặc đăng nhập tài khoản trên thiết bị để sử dụng tính năng này." /><Action title="Đến đăng nhập" onPress={() => nav.reset('login')} /></> : store.account.provider === 'google' ? <>
+      <View style={s.illustration}><Icon name="logo-google" size={42} color="#4285F4" /></View>
+      <Txt s={19} w="700" center>Bạn đăng nhập bằng Google</Txt><Txt s={14} center style={{ marginTop: z(14), lineHeight: z(21) }}>Google quản lý mật khẩu của tài khoản này. GreenSteps không lưu mật khẩu Google và không đổi mật khẩu đó trong ứng dụng.</Txt>
+      {!!message && <Notice text={message} />}<Action title="Mở bảo mật Google" onPress={() => Linking.openURL('https://myaccount.google.com/security').catch(() => setMessage('Chưa mở được trang Google. Vui lòng thử lại.'))} />
+    </> : done ? <><View style={s.illustration}><Icon name="checkmark-circle" size={48} color={C.green} /></View><Txt s={20} w="700" center>Đã đổi mật khẩu</Txt><Txt s={14} center style={{ marginTop: z(10) }}>Lần đăng nhập sau, hãy dùng mật khẩu mới.</Txt><Action title="Hoàn tất" onPress={nav.back} /></> : <>
       <Field label="Mật khẩu hiện tại" value={old} onChangeText={setOld} secure placeholder="Nhập mật khẩu hiện tại" editable={!busy} />
       <Field label="Mật khẩu mới" value={pass} onChangeText={setPass} secure placeholder="Ít nhất 8 ký tự, có chữ và số" editable={!busy} />
       <Field label="Nhập lại mật khẩu mới" value={confirm} onChangeText={setConfirm} secure placeholder="Nhập lại mật khẩu mới" editable={!busy} onSubmitEditing={save} />

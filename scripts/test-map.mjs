@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectCoordinate,unprojectCoordinate,shiftCenter,visibleTiles,screenPosition,fitCoordinates} from '../src/services/mapMath.js';
-import {parseRecyclingPlaces,recyclingQuery,discoverRecycling,drivingRouteUrl,parseDrivingRoute,parseAddressResults,fetchMapJson,durationLabel} from '../src/services/mapNetwork.js';
+import {parseRecyclingPlaces,recyclingQuery,discoverRecycling,getDiscoveryStatus,drivingRouteUrl,fetchDrivingRoute,parseDrivingRoute,parseAddressResults,searchMapAddress,fetchMapJson,durationLabel} from '../src/services/mapNetwork.js';
 import {mapsDirectionsUrl,validatePlace,filterPlaces} from '../src/services/places.js';
 import {BIN_KINDS,BIN_MATERIALS,getPlaceKind,getPlaceMaterialIds,getBinVisual,filterBinPlaces} from '../src/services/binCatalog.js';
 const a={latitude:16.0544,longitude:108.2022},b={latitude:16.0644,longitude:108.2122};
@@ -25,6 +25,7 @@ test('OSM parsing uses real tagged materials, excludes invalid/private/disused e
 test('Discovery bounds queries to 5 km, caches and filters coordinates',async()=>{
  assert.match(recyclingQuery(a,999999),/around:5000,/);assert.throws(()=>recyclingQuery({latitude:100,longitude:0}),/hợp lệ/);
  assert.match(recyclingQuery(a),/waste_basket\|recycling\|waste_disposal/);assert.match(recyclingQuery(a),/out center tags 100/);
+ assert.match(recyclingQuery(a),/\[timeout:7\]/);
  let calls=0;const fetcher=async()=>{calls++;return new Response(JSON.stringify({elements:[{type:'node',id:77,lat:a.latitude,lon:a.longitude,tags:{amenity:'recycling','recycling:paper':'yes'}}]}));};
  const first=await discoverRecycling(a,3000,{fetcher});const second=await discoverRecycling(a,3000,{fetcher});assert.equal(first.places.length,1);assert.equal(second.cached,true);assert.equal(calls,1);
 });
@@ -138,4 +139,122 @@ test('Discovery radius is strict and result-limit responses are marked partial',
  const results=await discoverRecycling(center,1000,{fetcher});assert.deepEqual(results.places.map(p=>p.id),['osm-node-700']);
  const many=Array.from({length:100},(_,i)=>binNode(800+i,{amenity:'waste_basket'},center));
  const limited=await discoverRecycling(center,1500,{fetcher:async()=>new Response(JSON.stringify({elements:many}))});assert.equal(limited.partial,true);assert.equal(limited.places.length,100);
+});
+
+const responseWithBins=(center=a,id=1001)=>new Response(JSON.stringify({elements:[binNode(id,{amenity:'waste_basket',waste:'trash'},center)]}));
+const never=()=>new Promise(()=>{});
+
+test('Hard deadlines end hung fetch, stream reads and text reads even when AbortSignal is ignored',{timeout:1500},async()=>{
+ const started=Date.now();let transportSignal,streamCancelled=0;
+ await assert.rejects(fetchMapJson('https://fixture.invalid',{service:'discovery',timeout:20,fetcher:(_,options)=>{transportSignal=options.signal;return never();}}),error=>error.name==='TimeoutError'&&error.service==='discovery'&&error.code==='timeout');
+ assert.equal(transportSignal.aborted,true);
+ await assert.rejects(fetchMapJson('https://fixture.invalid',{timeout:20,fetcher:async()=>({ok:true,status:200,headers:new Headers(),body:{getReader:()=>({read:never,cancel:()=>{streamCancelled++;return never();},releaseLock(){}})}})}),error=>error.name==='TimeoutError');
+ assert.equal(streamCancelled,1);
+ await assert.rejects(fetchMapJson('https://fixture.invalid',{timeout:20,fetcher:async()=>({ok:true,status:200,headers:new Headers(),text:never})}),error=>error.name==='TimeoutError');
+ assert.ok(Date.now()-started<1000);
+});
+
+test('Caller cancellation settles promptly and an already cancelled request never calls transport',{timeout:1500},async()=>{
+ let calls=0;const controller=new AbortController();controller.abort();
+ await assert.rejects(fetchMapJson('https://fixture.invalid',{signal:controller.signal,fetcher:()=>{calls++;return never();}}),error=>error.name==='AbortError');assert.equal(calls,0);
+ const active=new AbortController();const request=fetchMapJson('https://fixture.invalid',{service:'address',signal:active.signal,timeout:1000,fetcher:never});
+ const rejected=assert.rejects(request,error=>error.name==='AbortError'&&error.code==='aborted'&&error.service==='address');
+ active.abort();await rejected;
+});
+
+test('HTTP errors identify their service and parse Retry-After seconds or HTTP dates',async()=>{
+ const now=Date.parse('2026-12-11T10:00:00Z');
+ for(const header of ['120','Fri, 11 Dec 2026 10:02:00 GMT']){
+  await assert.rejects(fetchMapJson('https://fixture.invalid',{service:'discovery',now:()=>now,fetcher:async()=>new Response('',{status:429,headers:{'Retry-After':header}})}),error=>error.code==='rate_limit'&&error.status===429&&error.retryAfterMs===120000&&error.retryAt===now+120000&&/Nguồn điểm thu gom OSM/.test(error.message));
+ }
+ await assert.rejects(fetchMapJson('https://fixture.invalid',{service:'route',fetcher:async()=>new Response('',{status:403})}),error=>error.code==='denied'&&error.service==='route'&&error.status===403&&/vẽ đường/.test(error.message));
+ await assert.rejects(fetchMapJson('https://fixture.invalid',{service:'address',fetcher:async()=>{throw new TypeError('Failed to fetch');}}),error=>error.code==='network'&&error.service==='address'&&/tìm địa chỉ/.test(error.message));
+});
+
+test('Malformed or timed-out source payloads never become a successful empty search',()=>{
+ for(const payload of [null,[],{}, {elements:null}])assert.throws(()=>parseRecyclingPlaces(payload),error=>error.code==='invalid_response'&&error.service==='discovery');
+ assert.throws(()=>parseRecyclingPlaces({elements:[],remark:'runtime error: Query timed out'}),error=>error.code==='timeout');
+ assert.throws(()=>parseRecyclingPlaces({elements:[],remark:'runtime error: out of memory'}),error=>error.code==='upstream');
+ assert.throws(()=>parseRecyclingPlaces({elements:[binNode(1100,{amenity:'waste_basket'})],remark:'IP banned'}),error=>error.code==='denied');
+ assert.deepEqual(parseRecyclingPlaces({elements:[]}),[]);
+ assert.throws(()=>parseAddressResults({}),error=>error.code==='invalid_response'&&error.service==='address');assert.deepEqual(parseAddressResults({features:[]}),[]);
+ assert.throws(()=>parseDrivingRoute(null),error=>error.code==='invalid_response'&&error.service==='route');
+});
+
+test('Denied discovery enters cooldown and manual refresh cannot bypass it',async()=>{
+ let clock=1900000000000,calls=0;const urls=[];
+ const fetcher=async url=>{urls.push(url);calls++;return calls===1?new Response('',{status:403}):responseWithBins(a);};
+ const options={fetcher,now:()=>clock};
+ await assert.rejects(discoverRecycling(a,1000,options),error=>error.code==='denied'&&error.retryAfterMs===300000&&error.retryAt===clock+300000);
+ assert.equal(getDiscoveryStatus(options).blocked,true);assert.equal(getDiscoveryStatus(options).code,'denied');
+ await assert.rejects(discoverRecycling(b,1000,{...options,forceRefresh:true}),error=>error.code==='cooldown'&&error.reason==='denied');assert.equal(calls,1);
+ clock+=300001;const result=await discoverRecycling(a,1000,options);assert.equal(result.places.length,1);assert.equal(calls,2);
+ assert.equal(new URL(urls[0]).origin,new URL(urls[1]).origin);
+ clock+=3001;assert.equal(getDiscoveryStatus(options).blocked,false);
+});
+
+test('Rate-limit cooldown respects Retry-After and no retry runs automatically',async()=>{
+ let clock=1900001000000,calls=0;const fetcher=async()=>{calls++;return calls===1?new Response('',{status:429,headers:{'Retry-After':'90'}}):responseWithBins(a);};
+ const options={fetcher,now:()=>clock};
+ await assert.rejects(discoverRecycling(a,1000,options),error=>error.code==='rate_limit'&&error.retryAt===clock+90000);
+ clock+=89000;await assert.rejects(discoverRecycling(a,1000,{...options,forceRefresh:true}),error=>error.code==='cooldown');assert.equal(calls,1);
+ clock+=1001;assert.equal(getDiscoveryStatus(options).blocked,false);assert.equal(calls,1);
+ await discoverRecycling(a,1000,options);assert.equal(calls,2);
+});
+
+test('Nearby cache reuse preserves fetched time and reports the actual covered radius',async()=>{
+ let clock=1900002000000,calls=0;const fetcher=async()=>{calls++;return responseWithBins(a);};const options={fetcher,now:()=>clock};
+ const first=await discoverRecycling(a,1000,options);const moved={latitude:a.latitude+0.0008,longitude:a.longitude};clock+=500;
+ const nearby=await discoverRecycling(moved,1000,options);
+ assert.equal(calls,1);assert.equal(nearby.cached,true);assert.equal(nearby.cacheReason,'nearby');assert.equal(nearby.partial,true);assert.equal(nearby.coverage.complete,false);
+ assert.ok(nearby.coverage.radius>850&&nearby.coverage.radius<1000);assert.equal(nearby.fetchedAt,first.fetchedAt);assert.deepEqual(nearby.center,moved);assert.match(nearby.notice,/chưa được tải đầy đủ/);
+ const inside=await discoverRecycling(moved,500,options);assert.equal(inside.cacheReason,'covered');assert.equal(inside.coverage.complete,true);assert.equal(inside.partial,false);assert.equal(calls,1);
+ await assert.rejects(discoverRecycling(moved,1000,{...options,forceRefresh:true}),error=>error.code==='cooldown');assert.equal(calls,1);
+ clock+=3001;const fresh=await discoverRecycling(moved,1000,{...options,forceRefresh:true});assert.equal(fresh.cached,false);assert.equal(fresh.coverage.complete,true);assert.equal(calls,2);
+ clock+=300001;await discoverRecycling(moved,1000,options);assert.equal(calls,3);
+});
+
+test('Empty cache needs complete area coverage; failed refresh leaves real cached points intact',async()=>{
+ let clock=1900003000000,calls=0;const moved={latitude:a.latitude+0.0008,longitude:a.longitude};
+ const fetcher=async()=>{calls++;if(calls===1)return new Response('{"elements":[]}');if(calls===2)return responseWithBins(moved,1200);return new Response('',{status:503});};
+ const options={fetcher,now:()=>clock};await discoverRecycling(a,1000,options);clock+=3001;
+ const found=await discoverRecycling(moved,1000,options);assert.equal(found.cached,false);assert.equal(found.places.length,1);assert.equal(calls,2);
+ clock+=3001;await assert.rejects(discoverRecycling(moved,1000,{...options,forceRefresh:true}),error=>error.code==='upstream');
+ const retained=await discoverRecycling(moved,1000,options);assert.equal(retained.cached,true);assert.deepEqual(retained.places.map(p=>p.id),['osm-node-1200']);assert.equal(retained.fetchedAt,found.fetchedAt);assert.equal(calls,3);
+});
+
+test('Partial data stays partial after cache reuse and a truncated empty subset throws',async()=>{
+ let clock=1900004000000;const many=Array.from({length:100},(_,i)=>binNode(1300+i,{amenity:'waste_basket'},a));
+ const fetcher=async()=>new Response(JSON.stringify({elements:many}));const options={fetcher,now:()=>clock};
+ const first=await discoverRecycling(a,1000,options);assert.equal(first.partial,true);assert.equal(first.coverage.complete,true);
+ const cached=await discoverRecycling(a,500,options);assert.equal(cached.cached,true);assert.equal(cached.partial,true);assert.match(cached.notice,/một phần/);
+ const privateRows=many.map(row=>({...row,tags:{...row.tags,access:'private'}}));
+ await assert.rejects(discoverRecycling(a,1000,{fetcher:async()=>new Response(JSON.stringify({elements:privateRows}))}),error=>error.code==='upstream');
+ await assert.rejects(discoverRecycling(a,1000,{fetcher:async()=>new Response('{"elements":[],"remark":"runtime error: Query timed out"}')}),error=>error.code==='timeout');
+});
+
+test('Identical in-flight discovery is shared and cancelling one subscriber keeps the other alive',{timeout:1500},async()=>{
+ let calls=0,resolveResponse,upstreamSignal;
+ const fetcher=(_,options)=>{calls++;upstreamSignal=options.signal;return new Promise(resolve=>{resolveResponse=resolve;});};
+ const firstController=new AbortController(),secondController=new AbortController();
+ const first=discoverRecycling(a,1000,{fetcher,signal:firstController.signal});
+ const second=discoverRecycling(a,1000,{fetcher,signal:secondController.signal});
+ const cancelled=assert.rejects(first,error=>error.name==='AbortError');await Promise.resolve();assert.equal(calls,1);
+ firstController.abort();await cancelled;assert.equal(upstreamSignal.aborted,false);
+ resolveResponse(responseWithBins(a));const result=await second;assert.equal(result.places.length,1);assert.equal(result.deduplicated,true);assert.equal(calls,1);
+});
+
+test('Cancelling every subscriber releases a hung request without imposing source-error cooldown',{timeout:1500},async()=>{
+ let clock=1900005000000,calls=0,upstreamSignal;const fetcher=(_,options)=>{calls++;upstreamSignal=options.signal;return calls===1?never():Promise.resolve(responseWithBins(a));};
+ const controller=new AbortController(),options={fetcher,now:()=>clock};
+ const request=discoverRecycling(a,1000,{...options,signal:controller.signal});const cancelled=assert.rejects(request,error=>error.name==='AbortError');
+ await Promise.resolve();controller.abort();await cancelled;assert.equal(upstreamSignal.aborted,true);
+ await new Promise(resolve=>setImmediate(resolve));clock+=3001;assert.equal(getDiscoveryStatus(options).blocked,false);
+ const result=await discoverRecycling(a,1000,options);assert.equal(result.places.length,1);assert.equal(calls,2);
+});
+
+test('Discovery, address and route calls use bounded cancellable deadlines and distinct errors',{timeout:1500},async()=>{
+ await assert.rejects(discoverRecycling(a,1000,{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='discovery'&&error.retryAfterMs>=20000);
+ await assert.rejects(searchMapAddress('Đường thử deadline',{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='address');
+ await assert.rejects(fetchDrivingRoute(a,b,[],{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='route');
 });

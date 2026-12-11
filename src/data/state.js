@@ -1,7 +1,8 @@
 import { DEFAULT_NOTIFICATIONS } from './content.js';
+import { DEMO_SELF, DEMO_COMMENTS, DEMO_IDENTITY_VERSION, migrateDemoProfile } from './demoUsers.js';
 const DEMO_STATE = {
   points: 180,
-  total: 348,
+  total: DEMO_SELF.illustrativePoints,
   favorites: ['act1', 'act2', 'act3', 'act4'],
   following: [],
   checkinDay: 0,
@@ -19,24 +20,20 @@ const DEMO_STATE = {
   likedNews: ['n1', 'n2', 'n3', 'n4'],
   savedPosts: [],
   postLikes: {},
-  postComments: {
-    p1: [
-      { name: 'Vũ Lê', text: 'Tuyệt vời quá, cùng lan tỏa lối sống xanh nhé! 🌱' },
-      { name: 'Thu Phương', text: 'Mình cũng vừa phân loại rác tại nhà xong 💚' },
-    ],
-  },
+  postComments: { p1: DEMO_COMMENTS },
   conversations: {},
   moodNote: 'Tâm trạng\nngày hôm nay?',
   settings: { dark: false, sound: true, notif: true },
-  user: { name: 'Healing', email: 'vule@gmail.com', birth: '30/10/2005', country: 'VietNam' },
+  user: { name: DEMO_SELF.name, demoUserId: DEMO_SELF.id, email: '', birth: '', country: '' },
 };
 
 export function createProfile(user = null, demo = false) {
   const base = JSON.parse(JSON.stringify(DEMO_STATE));
   return {
     ...base,
+    demoIdentityVersion: DEMO_IDENTITY_VERSION,
     ...(demo ? {} : { points: 0, total: 0, favorites: [], following: [], history: [], notifications: [], likedNews: [], postComments: {} }),
-    user: demo ? { ...base.user, id: 'demo', avatar: 'av_nonla_big' } : { id: user?.id ?? '', name: user?.name ?? '', email: user?.email ?? '', avatar: 'av_nonla_big', birth: '', country: 'Việt Nam' },
+    user: demo ? { ...base.user, id: 'demo', avatar: DEMO_SELF.avatar } : { id: user?.id ?? '', name: user?.name ?? '', email: user?.email ?? '', avatar: 'av_nonla_big', birth: '', country: 'Việt Nam' },
     claimedRewards: {}, scans: [], redemptions: [], checkinStreak: 0,
     gameResults: [], gameSchedules: [], botMessages: [], customPlaces: [],
     mapPreferences: { mode: 'walking', avoid: [], stops: [], savedPlaceIds: [] },
@@ -47,7 +44,8 @@ export function createProfile(user = null, demo = false) {
 export function mergeProfile(saved, user = null, demo = false) {
   const base = createProfile(user, demo);
   if (!saved || typeof saved !== 'object') return base;
-  const next = { ...base, ...saved, user: { ...base.user, ...saved.user }, settings: { ...base.settings, ...saved.settings } };
+  const migrated = migrateDemoProfile(saved, { demo });
+  const next = { ...base, ...migrated, user: { ...base.user, ...migrated.user }, settings: { ...base.settings, ...migrated.settings } };
   for (const key of ['history', 'favorites', 'following', 'notifications', 'posts', 'scans', 'redemptions', 'gameResults', 'gameSchedules', 'botMessages', 'joinedActivities', 'customPlaces']) if (!Array.isArray(next[key])) next[key] = base[key];
   const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
   next.mapPreferences = { ...base.mapPreferences, ...(record(next.mapPreferences) ? next.mapPreferences : {}) };
@@ -61,6 +59,9 @@ export function mergeProfile(saved, user = null, demo = false) {
   return next;
 }
 export function migrateEnvelope(saved) {
-  if (saved?.schemaVersion === 3 && saved.accounts && saved.profiles) return saved;
+  if (saved?.schemaVersion === 3 && saved.accounts && saved.profiles) return {
+    ...saved, guest: mergeProfile(saved.guest, null, true),
+    profiles: Object.fromEntries(Object.entries(saved.profiles).map(([id, profile]) => [id, mergeProfile(profile, saved.accounts[id])])),
+  };
   return { schemaVersion: 3, accounts: {}, profiles: {}, guest: mergeProfile(saved, null, true), activeAccountId: null, rememberSession: false, hasOnboarded: !!saved };
 }

@@ -1,8 +1,12 @@
-# GreenSteps 1.3 — Tìm thùng rác quanh đây
+# GreenSteps 1.3.1 — Bản đồ, dữ liệu Đà Nẵng và Google iOS
+
+Bản **1.3.1** sửa thao tác kéo/chạm bản đồ, thêm **40 thùng rác mẫu tại Đà Nẵng** (12 quanh VKU, 16 khu vực khác của Ngũ Hành Sơn, 12 khu đô thị khác), dùng đúng 5 danh tính mẫu và nối đăng nhập Google cho bản cài iOS. Icon thùng dùng tài nguyên Figma gốc; nút quét giữa là vòng tròn trắng, khung quét đen và phần lõm quanh nút theo ảnh tham chiếu.
+
+**Google trên iPhone:** hai OAuth Client ID đã có trong cấu hình công khai. Tính năng cần **development build/bản cài riêng**, không chạy trong Expo Go. Xem [Hướng dẫn đăng nhập Google iOS](docs/GOOGLE_DANG_NHAP_IOS.md). `npm start` vẫn mặc định mở Expo Go; dùng `npm run start:dev-client -- --clear` sau khi cài bản development.
 
 Bản 1.3 phát triển bản đồ thành tính năng **tìm thùng rác và nơi tiếp nhận theo vật liệu**: icon riêng cho từng loại, cụm địa điểm, tìm không dấu, bộ lọc, thêm thùng của bạn và ghi nhận tình trạng cá nhân. Kế thừa ba trò chơi có mức độ/vòng chơi/kết quả và RecycleBot gọi **Gemini 3.5 Flash-Lite** thật từ bản 1.2. Dự án có 49 route, dùng cùng mã nguồn cho Android, iOS và web. Bản sửa khởi động Expo Go 1.1.1 được giữ lại.
 
-Ứng dụng giữ các ảnh, màu xanh và cấu trúc màn hình của dự án gốc. **Chưa xác nhận giống 100% toàn bộ Figma**: file Figma hiện không dựng được canvas trong môi trường đối chiếu vì WebGL. Những phần mới được xây dựng theo tài nguyên và các màn hình đã có, không phải frame mới đã được kiểm chứng với Figma.
+Ứng dụng giữ các ảnh, màu xanh và cấu trúc màn hình của dự án gốc. **Chưa xác nhận giống 100% toàn bộ Figma**: trong lượt đối chiếu trước, canvas Figma chưa dựng được vì WebGL. Đợt này đối chiếu riêng icon thùng qua tài nguyên gốc và nút quét qua ảnh được gửi. Những phần mới được xây dựng theo tài nguyên và các màn hình đã có, không phải frame mới đã được kiểm chứng với Figma.
 
 ## Bản vá khởi động 1.1.1
 
@@ -10,7 +14,7 @@ Bản 1.3 phát triển bản đồ thành tính năng **tìm thùng rác và n�
 
 ## 1. Chạy nhanh
 
-Cài Node.js 22 LTS từ 22.13 hoặc Node.js 24 LTS từ 24.3. Mở terminal trong thư mục có `package.json`. Nếu lấy mã từ GitHub, đó là thư mục `UX-UI` sau khi clone; nếu giải nén ZIP, đó là thư mục `GreenSteps`.
+Cài Node.js 22 LTS từ 22.13 hoặc Node.js 24 LTS từ 24.3. Mở terminal trong thư mục có `package.json`: thường là `UX-UI` sau khi clone, `UX-UI-main` hoặc `UX-UI-<commit>` khi giải nén ZIP GitHub, và `GreenSteps` trong các gói ZIP cũ.
 
 **Để dùng Gemini:** chép file **`.env.local`** đang dùng ở bản 1.2 sang thư mục có `package.json` của bản này. Nếu bạn có `GreenSteps_Gemini.env`, chép vào đây và đổi tên thành `.env.local`. Nếu tự cấu hình, sao chép `.env.example` thành `.env.local` rồi điền `GEMINI_API_KEY`. Khóa chỉ do máy chủ Node đọc, không dùng biến `EXPO_PUBLIC_GEMINI_API_KEY`.
 
@@ -90,16 +94,20 @@ Lệnh này gọi thật model `gemini-3.5-flash-lite`, có sử dụng hạn m�
 | Trò chơi | Sứ mệnh xanh có 16 loại vật phẩm/3 mức/1–3 vòng; XO chọn X/O/3 độ khó/2 người; Đua vịt animation/3 đường đua; đếm ngược, tạm dừng, kết quả/kỷ lục/lịch sử, sửa lịch; mỗi trò tối đa 3 điểm/ngày |
 | Thông báo | Đã đọc/chưa đọc, đánh dấu tất cả, vuốt xóa/hoàn tác, trạng thái trống, mở đúng màn từ nhắc lịch khi có phiên |
 
-## Tính năng tìm thùng rác bản 1.3
+## Tính năng tìm thùng rác bản 1.3.1
 
-1. Mở tab **Bản đồ**, bấm **Quanh tôi** và cho phép vị trí; hoặc kéo bản đồ đến khu vực mong muốn rồi bấm **Tìm quanh đây**.
+1. Mở tab **Bản đồ**: 40 điểm minh họa hiện ngay, không cần đợi tải địa điểm từ mạng. Dùng nút **Gần VKU**, **Ngũ Hành Sơn**, **Toàn Đà Nẵng** hoặc bật/tắt **Điểm mẫu**. Để tìm dữ liệu cộng đồng, bấm **Quanh tôi** và cho phép vị trí; hoặc kéo bản đồ đến khu vực mong muốn rồi bấm **Tìm quanh đây**.
 2. Chọn chế độ **Thùng rác** để tìm theo tên, địa chỉ đã tải hoặc vật liệu: `chai nhựa`, `giấy`, `pin`, `quần áo`… Chế độ **Địa chỉ** tìm đường/phường/thành phố rồi di chuyển bản đồ; sau đó bấm **Tìm quanh đây**.
 3. Dùng hàng vật liệu hoặc **Bộ lọc thùng rác** để chọn loại địa điểm, khoảng cách 500 m/1/3/5 km, điểm đã lưu, ghi nhận riêng và sắp xếp. Khoảng cách hiển thị là đường chim bay; nguồn tính được ghi rõ là vị trí GPS, điểm xuất phát hoặc tâm bản đồ.
 4. Chạm icon để xem thẻ tên/địa chỉ/vật liệu. Chạm tên để mở chi tiết, lưu bằng trái tim hoặc **Chỉ đường**. Cụm số phóng to; những địa điểm trùng tọa độ có danh sách để chọn riêng.
-5. Bấm **+** để thêm địa điểm: tên, địa chỉ, loại thùng, vật liệu biết chắc, tọa độ chọn trên map/GPS/nhập tay. Có thể giữ vật liệu ở **Chưa rõ**.
+5. Bấm **Thêm** → kéo/chạm bản đồ để chọn tâm đỏ → **Dùng vị trí đã chọn** → nhập thông tin → **Lưu địa điểm**. Cũng có thể nhấn giữ bản đồ chính để thêm ngay tại điểm đó. Tọa độ cập nhật trong lúc kéo; có nút dịch điểm, GPS và nhập tay. Vẫn chọn được khi ảnh nền đang tải hoặc lỗi. Vật liệu chưa biết giữ **Chưa rõ**.
 6. Trong chi tiết, bấm **Ghi nhận tình trạng** để lưu điều bạn quan sát: có thể sử dụng, đầy, hỏng hoặc không còn tại đây. Ghi nhận có ngày giờ, ghi chú và nút xóa; chỉ thuộc hồ sơ hiện tại trên thiết bị.
 
-Màu icon là quy ước giao diện GreenSteps. Tại địa điểm thực tế, dùng nhãn và hướng dẫn của đơn vị tiếp nhận. Không coi thùng thường hoặc một nơi chưa rõ thông tin là nơi nhận pin. Nguồn OSM và địa điểm do bạn thêm được phân biệt trong thẻ chi tiết.
+Màu icon là quy ước giao diện GreenSteps. Tại địa điểm thực tế, dùng nhãn và hướng dẫn của đơn vị tiếp nhận. Không coi thùng thường hoặc một nơi chưa rõ thông tin là nơi nhận pin. Nguồn OSM, địa điểm do bạn thêm và **Mẫu minh họa · chưa xác minh** được phân biệt trong thẻ chi tiết. Các điểm mẫu và vật liệu mẫu không khẳng định thùng tồn tại hoặc tiếp nhận rác ngoài thực tế. Điểm mẫu đã lưu vẫn xem được trong **Đã lưu** khi tắt lớp mẫu.
+
+Tìm OSM mặc định trong bán kính 1 km. Yêu cầu có nút **Dừng tìm**, giới hạn chờ 9 giây, cache vùng gần nhau và **Tải mới khu vực này** khi hết khoảng nghỉ. Dữ liệu đã có được giữ nếu nguồn từ chối/hết thời gian; điểm mẫu là lớp riêng, không biến thành kết quả OSM. Ảnh nền chỉ tải các ô nhìn thấy; khi kéo/zoom, dùng lại các ô đang có rồi tải vùng cuối sau khi thả tay.
+
+**Dữ liệu người dùng mẫu:** Nhật Quang, Ka Bun, Bá Thiện, Chí Phước và **vule** dùng chung ID xuyên suốt giới thiệu, xếp hạng, bạn bè, chat và bài viết. Tiểu sử/điểm mẫu được tạo minh họa theo yêu cầu. Bản nâng cấp giữ hồ sơ thật, tên đã sửa, điểm, lịch sử và hội thoại cũ.
 
 Thiết kế tính năng, mô hình dữ liệu, hướng phát triển cộng đồng và phạm vi đã làm nằm trong [`docs/THUNG_RAC_TREN_BAN_DO.md`](docs/THUNG_RAC_TREN_BAN_DO.md).
 
@@ -109,9 +117,9 @@ Thiết kế tính năng, mô hình dữ liệu, hướng phát triển cộng �
 
 - Tài khoản, bài viết, hội thoại, điểm và kế hoạch được lưu **trên thiết bị này**. Chưa có máy chủ để đồng bộ giữa hai điện thoại.
 - Mật khẩu, mã khôi phục và PIN được băm PBKDF2-SHA256 với salt riêng. PIN khóa giao diện, **không mã hóa toàn bộ SQLite** và không phải hệ thống tài khoản production.
-- Google Login được giữ ở trạng thái chưa kết nối; không còn bấm để giả đăng nhập thành công.
+- Google iOS dùng SDK native và máy chủ xác minh chữ ký/issuer/audience/hạn token. Tài khoản Google được tách theo định danh Google, không tự gộp với tài khoản email trùng địa chỉ. Hồ sơ vẫn lưu trên thiết bị; chưa đồng bộ đám mây. Mật khẩu do Google quản lý; PIN cục bộ chưa hỗ trợ với tài khoản Google. Đăng nhập Google trên Android/web chưa được bật. Chưa nghiệm thu một lượt Google thật trên iPhone.
 - Camera chụp thật, nhưng **chưa có mô hình nhận diện ảnh**. Sau khi chụp/chọn ảnh, người dùng chọn vật liệu và xác nhận. Màn hình không giả kết quả AI.
-- Bản đồ lấy tile OSM, địa điểm Overpass (thùng công cộng, tái chế và điểm tập kết), địa chỉ Photon và tuyến ô tô OSRM. Nguồn cộng đồng có thể thiếu điểm hoặc tạm từ chối truy cập; app giữ điểm đã lưu và có tìm Google Maps/thêm điểm riêng. Vật liệu tiếp nhận chỉ ghi khi nguồn có tag tương ứng. Thời gian ô tô là ước tính không gồm giao thông. Đi bộ/xe đạp/xe buýt và tùy chọn tránh đường dùng Google Maps.
+- Bản đồ lấy tile OSM, địa điểm Overpass (thùng công cộng, tái chế và điểm tập kết), địa chỉ Photon và tuyến ô tô OSRM. Nguồn cộng đồng có thể thiếu điểm hoặc tạm từ chối truy cập; app giữ điểm đã lưu và có tìm Google Maps/thêm điểm riêng. Với dữ liệu OSM, vật liệu tiếp nhận chỉ ghi khi nguồn có tag tương ứng; vật liệu của điểm mẫu được đánh dấu minh họa. Thời gian ô tô là ước tính không gồm giao thông. Đi bộ/xe đạp/xe buýt và tùy chọn tránh đường dùng Google Maps.
 - Tình trạng thùng là ghi nhận riêng có thời gian, chưa phải cảm biến hay báo cáo cộng đồng. Thêm địa điểm không tự đăng lên OpenStreetMap. Chia sẻ địa điểm/điểm dừng không kèm vị trí xuất phát riêng của bạn.
 - Chat lưu cục bộ, không gửi đến điện thoại của người khác. Nút gọi mở trình gọi điện sau khi nhập số; video mở liên kết cuộc gọi do người dùng cung cấp.
 - RecycleBot ở chế độ Gemini cần Internet và máy chủ API đang chạy. Câu hỏi/lịch sử Gemini liên quan được gửi tới Google; không gửi cuộc hội thoại sổ tay ngoại tuyến. Chưa có nhận dạng ảnh hoặc giọng nói riêng cho bot. Đọc giọng nói tùy giọng khả dụng của thiết bị.
@@ -138,7 +146,7 @@ npm run build:mobile
 npm run build:web
 ```
 
-`npm test` gồm cú pháp, hồi quy import native/Fast Refresh, SQLite/migration, quy tắc điểm-ngày-thống kê, trò chơi/tra cứu, tài khoản, bản đồ, gom cụm marker, client Gemini và gateway HTTP. Các bài kiểm tra tự động dùng upstream mô phỏng; chỉ `check:gemini` gọi Google thật.
+`npm test` gồm cú pháp, hồi quy import native/Fast Refresh, SQLite/migration, quy tắc điểm-ngày-thống kê, trò chơi/tra cứu, tài khoản, bản đồ/mạng/cảm ứng, dữ liệu thùng và người dùng mẫu, gom cụm marker, client Gemini, gateway HTTP và xác minh Google bằng token có chữ ký thử nghiệm. Các bài kiểm tra tự động dùng upstream mô phỏng; chỉ `check:gemini` gọi Google thật.
 
 `build:mobile` tạo **bundle Android/iOS**, không phải APK/IPA. Việc xuất bundle thành công không thay thế kiểm tra camera, micro, GPS, nút Back và quyền trên điện thoại thật. APK/IPA cần quy trình development/production build và cấu hình ký ứng dụng riêng.
 
@@ -156,7 +164,10 @@ src/screens/                Các màn hình/biến thể
 src/services/               Tài khoản, điểm, quét, địa điểm, media, nhắc lịch, trò chơi, bot
 src/components/             Bản đồ OSM, icon thùng, bộ lọc và ghi nhận tình trạng
 docs/                       Đặc tả tính năng tìm thùng rác và hướng phát triển
-server/                     Gateway Gemini; khóa chỉ ở biến môi trường Node
+server/                     Gateway Gemini và xác minh Google; API key chỉ ở Node
+src/config/google.json      OAuth Client ID công khai cho iOS/máy chủ
+app.config.js               Bundle ID, URL scheme Google, chính sách mạng iOS
+eas.json                    Cấu hình development, simulator, preview, production
 src/database/               SQLite và adapter IndexedDB cho web
 src/data/                   Nội dung thiết kế và khởi tạo/migration hồ sơ
 assets/figma/               235 ảnh của dự án gốc
@@ -181,6 +192,9 @@ Các API được kiểm tra với package SDK 58 cài trong dự án và tài l
 - OSM tile policy: https://operations.osmfoundation.org/policies/tiles/
 - OSRM API: https://github.com/Project-OSRM/osrm-backend/blob/master/docs/http.md
 - Photon: https://github.com/komoot/photon
+- Google iOS: https://developers.google.com/identity/sign-in/ios/start-integrating
+- Xác minh Google token: https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+- Expo Google authentication: https://docs.expo.dev/guides/google-authentication/
 - Google Maps URLs: https://developers.google.com/maps/documentation/urls/get-started
 - Hướng dẫn xử lý pin dùng để sửa việc xếp pin vào rác thường: https://www.epa.gov/recycle/used-household-batteries
 

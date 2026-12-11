@@ -1,4 +1,4 @@
-# Tìm thùng rác quanh đây — GreenSteps 1.3
+# Tìm thùng rác quanh đây — GreenSteps 1.3.1
 
 ## Mục tiêu và hành trình sử dụng
 
@@ -8,7 +8,7 @@ Hành trình chính: mở bản đồ → dùng GPS hoặc chọn khu vực → 
 
 ## Phạm vi đã triển khai
 
-| Phần | Hành vi trong bản 1.3 |
+| Phần | Hành vi trong bản 1.3.1 |
 |---|---|
 | Icon địa điểm | Thùng công cộng, thùng tái chế, trung tâm tái chế, điểm tập kết và điểm thu gom chưa rõ dạng |
 | Vật liệu đặc biệt | Pin, điện tử, hữu cơ, quần áo có ký hiệu giúp nhận biết nhanh; thẻ chi tiết giữ đầy đủ các vật liệu đã biết |
@@ -36,7 +36,7 @@ OSM dùng `amenity=waste_basket` cho thùng nhỏ, `amenity=recycling` cho đị
 
 ### Khoảng cách và tìm quanh đây
 
-Bán kính tải dữ liệu có các mức 1, 3 và 5 km, tối đa 100 địa điểm/lần. Dữ liệu được cache 5 phút; nút tìm không tải lặp liên tục. Nếu chạm giới hạn, app đánh dấu dữ liệu một phần. Bộ lọc khoảng cách chỉ áp dụng trên những địa điểm đã tải hoặc đã lưu.
+Bán kính tải dữ liệu có các mức 1, 3 và 5 km (mặc định 1 km), tối đa 100 địa điểm/lần. Dữ liệu được cache 5 phút; nút tìm không tải lặp liên tục. Nếu chạm giới hạn, app đánh dấu dữ liệu một phần. Bộ lọc khoảng cách chỉ áp dụng trên những địa điểm đã tải hoặc đã lưu.
 
 Khoảng cách trong thẻ và bộ lọc là đường chim bay. Nhãn chỉ rõ đang tính từ GPS, điểm xuất phát được chọn hoặc tâm bản đồ. Khoảng cách/thời gian tuyến ô tô từ OSRM là kết quả riêng; chưa gồm tình hình giao thông trực tiếp.
 
@@ -47,6 +47,20 @@ Khoảng cách trong thẻ và bộ lọc là đường chim bay. Nhãn chỉ r�
 Ghi nhận không đổi dữ liệu OSM, không được gửi cho người khác và không có nghĩa thùng vẫn giữ tình trạng đó ở hiện tại. Khi xóa ghi nhận, app trở lại trạng thái chưa ghi nhận; không tự chuyển thành còn chỗ.
 
 Tất cả địa điểm riêng, điểm đã lưu, ghi nhận và ghi chú thuộc hồ sơ hiện tại trên thiết bị. Chúng không đồng bộ sang điện thoại khác. Khi tìm vùng mới, địa điểm đã lưu và snapshot điểm dừng vẫn được giữ. Sửa/xóa địa điểm riêng cập nhật cả snapshot liên quan.
+
+### Lớp minh họa Đà Nẵng
+
+`src/data/sampleBins.js` chứa 40 điểm có ID ổn định, `source: demo`, `sample: true`, `verified: false`. Trong đó 12 quanh VKU, 16 khu Ngũ Hành Sơn khác và 12 khu đô thị Đà Nẵng khác. Vị trí/giờ/vật liệu được gắn nhãn minh họa, không xác nhận khả năng bỏ rác thực tế; không tạo mẫu nhận pin hay điện tử. Đây là lớp dữ liệu được yêu cầu riêng, không được dùng thay một phản hồi OSM lỗi hoặc trống.
+
+Các nút vùng chỉ di chuyển bản đồ, không coi tọa độ VKU là vị trí GPS của người dùng. Lớp mẫu hiện ngay khi mở màn hình, có thể tắt và lưu tùy chọn theo hồ sơ. Không tự chép 40 điểm vào dữ liệu cá nhân; chỉ lưu snapshot khi người dùng bấm lưu. Mục Đã lưu vẫn xem các điểm mẫu đã lưu dù lớp mẫu bị tắt.
+
+### Chọn tọa độ và thời gian chờ
+
+Bấm **Thêm** mở bộ chọn vị trí trước biểu mẫu. Kéo hoặc chạm chọn điểm; chụm hai ngón zoom quanh điểm đang chạm. Tọa độ xem trước cập nhật trong lúc kéo, xác nhận dùng tọa độ mới nhất. Nhấn giữ bản đồ chính khoảng 0,55 giây mở biểu mẫu tại điểm đó. Nút dịch bốn hướng và nhập tọa độ là đường thao tác bổ sung.
+
+Cử chỉ giữ nguyên tập ảnh nền đang hiển thị, chỉ dịch/thu phóng chúng; sau khi thả tay khoảng 120 ms mới yêu cầu các ô thuộc vùng cuối. Không tải ô ngoài màn hình. Lỗi ảnh nền không khóa thao tác chọn điểm.
+
+Dịch vụ địa điểm giới hạn chờ 9 giây, địa chỉ 6 giây, tuyến 8 giây; deadline vẫn có hiệu lực khi transport bỏ qua abort. Có hủy yêu cầu và cooldown theo lỗi/Retry-After. Cache giữ thời điểm tải gốc, tính độ phủ thật khi tái dùng vùng gần; dữ liệu không đủ vùng được ghi một phần. Không đổi endpoint hoặc tự retry khi nguồn từ chối.
 
 ## Các tình huống đã xử lý
 
@@ -86,6 +100,6 @@ Có thể thưởng cho địa điểm hoặc lần xác minh đã được duy�
 
 ## Kiểm chứng và giới hạn
 
-Các bài test thuần dữ liệu chạy bằng `npm run test:map` và `npm run test:clusters`. Kiểm tra trình duyệt dùng tile và API mô phỏng có kiểm soát để tái hiện vật liệu, cụm trùng tọa độ, lỗi nguồn và GPS; các fixture này không nằm trong dữ liệu phát hành của ứng dụng.
+Các bài test thuần dữ liệu chạy bằng `npm run test:map`, `npm run test:map-interaction`, `npm run test:sample-bins` và `npm run test:clusters`. Kiểm tra trình duyệt dùng tile và API mô phỏng có kiểm soát để tái hiện vật liệu, cụm trùng tọa độ, lỗi nguồn và GPS; các fixture API kiểm thử này không nằm trong dữ liệu phát hành. Lớp 40 điểm mẫu nêu trên là tính năng riêng được gắn nhãn trong app.
 
 Môi trường kiểm tra bị nguồn Overpass từ chối IP nên chưa xác nhận tải địa điểm thật thành công ở đây. Không đổi endpoint để vượt chặn. Khi chạy trên thiết bị, ứng dụng dùng mạng của người dùng; khả năng tìm thấy thùng phụ thuộc dữ liệu OSM và tình trạng dịch vụ. GPS, gesture và quyền native còn cần nghiệm thu trên điện thoại thật.
