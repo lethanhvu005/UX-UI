@@ -52,11 +52,29 @@ try {
   // Nâng cấp từ v1: dữ liệu mẫu được làm mới, cam kết và trạng thái người dùng được giữ.
   await db.execAsync('PRAGMA user_version = 1');
   await initializeDatabase(db);
-  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 2);
+  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 3);
   assert.deepEqual((await loadDatabaseState(db)).groups, groups);
   assert.equal((await loadDatabaseState(db)).saved, true);
   assert.equal((await readState(db)).points, 190);
-  console.log('DATABASE_TEST_SUCCESS: seed, Unicode, persistence, idempotency, migration v1→v2, app state, foreign keys');
+  await db.execAsync('PRAGMA user_version = 2');
+  await initializeDatabase(db);
+  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, 3);
+  assert.equal((await readState(db)).points, 190);
+  const social = {
+    ...(await readState(db)),
+    postLikes: { p1: false, p2: true },
+    postComments: { p1: [{ name: 'Healing', text: 'Cùng sống xanh 🌱' }] },
+    conversations: {
+      av_red: [['me', 'Xin chào!'], ['post', { id: 'p1', images: ['post_img1'] }]],
+      av_boy1: [['me', 'Hẹn gặp bạn']],
+    },
+  };
+  await writeState(db, social);
+  sqlite.close();
+  db = open();
+  await initializeDatabase(db);
+  assert.deepEqual(await readState(db), social, 'Social state survives closing and reopening SQLite');
+  console.log('DATABASE_TEST_SUCCESS: seed, Unicode, persistence, idempotency, migration v1/v2→v3, app state, foreign keys');
 } finally {
   sqlite?.close();
   await rm(directory, { recursive: true, force: true });

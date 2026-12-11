@@ -1,188 +1,297 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Easing, Image, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../primitives';
 import { C, z, shadow } from '../theme';
-import { Btn, Congrats, Icon, Img, Overlay, Press, Screen, Scroll, Txt } from '../ui';
+import { Btn, Congrats, Icon, Img, Overlay, Press, Screen, Scroll, Txt, YellowText } from '../ui';
 import { useNav, useStore } from '../nav';
+import { persistMedia } from '../services/media';
+import { materialFor, newScanId, parseWeight, SCAN_MATERIALS } from '../services/scanning';
 
-// Màn "Scan your item" (205:9581).
+// Scan introduction (205:9581). Original Figma artwork and green card retained.
 export function ScanIntro() {
   const nav = useNav();
+  const store = useStore();
+  const recent = (store.scans ?? []).slice(0, 3);
   return (
-    <Screen bg={C.white} topBg="#eef6fb" active="scan">
+    <Screen bg={C.white} topBg="#eef6fb" active={null}>
       <View style={st.introHead}>
         <Img name="scan_leaf" style={{ position: 'absolute', left: 0, top: z(-20), width: z(75), height: z(115) }} />
-        <Press label="Quay lại" onPress={nav.back} style={{ padding: z(4), marginLeft: z(14) }}><Icon name="chevron-back" size={24} /></Press>
+        <Press label="Quay lại" onPress={nav.back} style={{ padding: z(8), marginLeft: z(14) }}><Icon name="chevron-back" size={24} /></Press>
         <Txt s={26} w="700" style={{ flex: 1, textAlign: 'center' }}>Scan your item</Txt>
-        <Press label="Sổ tay rác" onPress={() => nav.go('handbook')} style={{ padding: z(10) }}><Icon name="ellipsis-vertical" size={22} /></Press>
+        <Press label="Sổ tay rác" onPress={() => nav.go('handbookList')} style={{ padding: z(10) }}><Icon name="book-outline" size={23} /></Press>
       </View>
-      <View style={st.scanCard}>
-        <Icon name="scan-helper" mc size={150} color="#111" />
-        <Btn title="Scan your waste" onPress={() => nav.go('camera')} h={62} radius={30} s={15} style={{ width: z(260), marginTop: z(40), ...shadow(4, 6, 0.25) }} />
-      </View>
-      <View style={st.bubble}>
-        <Txt s={15} w="500" center>Sẵn sàng quét rác chưa?{'\n'}nhấn “Scan your waste” để bắt đầu nhé!</Txt>
-        <View style={st.bubbleTail} />
-      </View>
-      <Img name="mascot_bin" style={{ position: 'absolute', right: z(80), bottom: z(80), width: z(60), height: z(73) }} mode="contain" />
+      <Scroll>
+        <View style={st.scanCard}>
+          <Icon name="scan-helper" mc size={130} color="#214a29" />
+          <Btn title="Scan your waste" onPress={() => nav.go('camera')} h={58} radius={30} s={16} style={{ width: '84%', marginTop: z(30), ...shadow(4, 6, 0.2) }} />
+          <Press label="Chọn loại rác thủ công" onPress={() => nav.go('camera', { manual: true })} style={{ padding: z(14) }}><Txt s={14} w="600" c={C.greenDeep}>Chọn loại rác thủ công</Txt></Press>
+        </View>
+        <View style={st.bubble}>
+          <Txt s={14} center>Chụp hoặc chọn ảnh, rồi chọn loại rác để xem hướng dẫn phân loại.</Txt>
+          <View style={st.bubbleTail} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: z(34), marginTop: z(24), gap: z(14) }}>
+          <Img name="mascot_bin" style={{ width: z(52), height: z(66) }} mode="contain" />
+          <Txt s={12} c="#51624e" style={{ flex: 1, lineHeight: z(18) }}>Ảnh được dùng để bạn kiểm tra vật liệu. Hiện chưa có nhận diện tự động; bạn xác nhận loại rác trước khi lưu.</Txt>
+        </View>
+        {recent.length > 0 && <View style={{ marginHorizontal: z(24), marginTop: z(26) }}>
+          <Txt s={18} w="700" c={C.greenDeep}>Lần phân loại gần đây</Txt>
+          {recent.map(scan => {
+            const material = materialFor(scan.materialId);
+            if (!material) return null;
+            return <Press key={scan.id} label={`Xem ${scan.label || material.name}`} onPress={() => nav.go('scanResult', { scanId: scan.id, materialId: scan.materialId, imageUri: scan.imageUri, weightKg: scan.weightKg, source: 'history' })} style={st.recentRow}>
+              <Img name={material.img} style={{ width: z(44), height: z(44), borderRadius: z(8) }} />
+              <View style={{ flex: 1 }}><Txt s={14} w="600">{material.name}</Txt><Txt s={11} c="#687766" style={{ marginTop: z(3) }}>{material.categoryLabel}{scan.weightKg ? ` · ${scan.weightKg} kg` : ''}</Txt></View>
+              <Icon name="checkmark-circle" size={20} color={C.green} /><Icon name="chevron-forward" size={18} color="#888" />
+            </Press>;
+          })}
+        </View>}
+      </Scroll>
     </Screen>
   );
 }
 
-// Camera mô phỏng + các trạng thái quét (205:9609, 9629, 11577, 11606, 9697, 9652).
+// Camera (205:9609…) now captures a real photo. Selecting a material is explicit;
+// a success message is never fabricated as the result of a recognition timer.
 export function Camera() {
   const nav = useNav();
-  const [state, setState] = useState('aim'); // aim | loading | success | result | fail
-  const [image, setImage] = useState('cam_bg');
-  const shoot = (img = 'cam_bg') => {
-    setImage(img);
-    setState('loading');
-    setTimeout(() => setState(img === 'cam_cup' ? 'fail' : 'success'), 1400);
-  };
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
+  const [state, setState] = useState(nav.route.params?.manual ? 'choose' : 'aim');
+  const [imageUri, setImageUri] = useState(null);
+  const [source, setSource] = useState(nav.route.params?.manual ? 'manual' : 'camera');
+  const [flash, setFlash] = useState(false);
+  const [facing, setFacing] = useState('back');
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
+  const [cameraFailed, setCameraFailed] = useState(false);
+  const [filter, setFilter] = useState('');
+  const camera = useRef(null);
+  const mounted = useRef(true);
+  const operation = useRef(false);
+  const scanId = useRef(newScanId());
   useEffect(() => {
-    if (state !== 'success') return;
-    const t = setTimeout(() => setState('result'), 1200);
-    return () => clearTimeout(t);
-  }, [state]);
-  const boxed = state === 'success' || state === 'result';
+    mounted.current = true;
+    const sub = AppState.addEventListener('change', next => {
+      setAppActive(next === 'active');
+      if (next !== 'active') setReady(false);
+      if (next === 'active') getPermission?.().catch(() => {});
+    });
+    return () => { mounted.current = false; sub.remove(); };
+  }, [getPermission]);
+  const choose = (uri, method) => {
+    if (!mounted.current) return;
+    scanId.current = newScanId();
+    setImageUri(uri || null);
+    setSource(method);
+    setState('choose');
+    setFilter('');
+    setError('');
+    setFlash(false);
+  };
+  const allowCamera = async () => {
+    setError('');
+    try {
+      if (permission && !permission.canAskAgain && !permission.granted) {
+        await Linking.openSettings();
+      } else {
+        const result = await requestPermission();
+        if (!result.granted) setError('Bạn vẫn có thể chọn ảnh hoặc phân loại thủ công khi không cấp quyền camera.');
+      }
+    } catch { setError('Không mở được quyền camera. Bạn có thể chọn ảnh từ thư viện.'); }
+  };
+  const pickImage = async () => {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.8, selectionLimit: 1 });
+      if (!result.canceled && result.assets?.[0]?.uri) choose(result.assets[0].uri, 'gallery');
+    } catch { if (mounted.current) setError('Không mở được thư viện ảnh. Kiểm tra quyền truy cập ảnh trong Cài đặt hoặc thử chọn thủ công.'); }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  };
+  const shoot = async () => {
+    if (operation.current || !ready || !camera.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await camera.current.takePictureAsync({ quality: 0.8, skipProcessing: false });
+      if (result?.uri) choose(result.uri, 'camera');
+      else throw new Error('empty_photo');
+    } catch { if (mounted.current) setError('Chưa chụp được ảnh. Giữ máy ổn định rồi thử lại, hoặc chọn ảnh có sẵn.'); }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  };
+  const confirmMaterial = material => nav.replace('scanResult', { scanId: scanId.current, materialId: material.id, imageUri, source });
+  const normalizedFilter = filter.toLocaleLowerCase('vi').trim();
+  const materials = SCAN_MATERIALS.filter(item => `${item.name} ${item.categoryLabel}`.toLocaleLowerCase('vi').includes(normalizedFilter));
+  const cameraAvailable = permission?.granted && !cameraFailed;
   return (
-    <View style={{ flex: 1, backgroundColor: C.green }}>
-      <StatusBar style="dark" />
+    <View style={{ flex: 1, backgroundColor: '#15341f' }}>
+      <StatusBar style="light" />
       <SafeAreaView edges={['top']} />
-      <View style={{ height: z(20) }} />
       <View style={{ flex: 1, overflow: 'hidden' }}>
-        <Img name={boxed ? 'cam_box' : image} style={StyleSheet.absoluteFill} />
+        {state === 'aim' && cameraAvailable && appActive ? <CameraView key={facing} ref={camera} style={StyleSheet.absoluteFill} facing={facing} flash={flash ? 'on' : 'off'} onCameraReady={() => setReady(true)} onMountError={() => { setCameraFailed(true); setReady(false); setError('Camera hiện không khả dụng. Chọn ảnh hoặc phân loại thủ công để tiếp tục.'); }} /> :
+          imageUri ? <Image source={{ uri: imageUri }} resizeMode="contain" style={StyleSheet.absoluteFill} onError={() => setError('Ảnh không còn khả dụng. Bạn vẫn có thể chọn loại vật liệu.')} /> : <Img name="cam_bg" style={[StyleSheet.absoluteFill, { opacity: 0.18 }]} />}
         <View style={st.camTop}>
-          <Press label="Quay lại" onPress={nav.back} style={{ padding: z(6) }}><Icon name="arrow-back" size={26} color={C.white} /></Press>
-          <Icon name="flash-off" size={24} color={C.white} />
+          <Press label="Quay lại" onPress={nav.back} style={st.cameraControl}><Icon name="arrow-back" size={26} color={C.white} /></Press>
           <View style={{ flex: 1 }} />
-          <Icon name="ellipsis-vertical" size={22} color={C.white} />
+          {state === 'aim' && cameraAvailable && <Press label={flash ? 'Tắt đèn flash' : 'Bật đèn flash'} onPress={() => setFlash(f => !f)} style={st.cameraControl}><Icon name={flash ? 'flash' : 'flash-off'} size={23} color={flash ? '#f2e600' : C.white} /></Press>}
+          <Press label="Sổ tay rác" onPress={() => nav.go('handbookList')} style={st.cameraControl}><Icon name="book-outline" size={23} color={C.white} /></Press>
         </View>
-        <View style={st.camBottom}>
-          <Press label="Chọn ảnh từ thư viện" onPress={() => shoot('cam_cup')}><Img name="cam_thumb" style={{ width: z(54), height: z(54), borderRadius: z(27) }} /></Press>
-          <Press label="Chụp" onPress={() => shoot()} disabled={state === 'loading'} style={[st.shutter, boxed && { backgroundColor: '#9b9b9b' }]} />
-          <Icon name="camera-reverse-outline" size={40} color={C.white} />
-        </View>
-        {state === 'loading' && <Loading style={{ position: 'absolute', alignSelf: 'center', top: z(150) }} />}
-        {state === 'success' && (
-          <View style={st.okPop}>
-            <View style={st.okIcon}><Icon name="checkmark" size={24} color={C.white} /></View>
-            <Txt s={18} w="600" style={{ marginTop: z(14) }}>Quét thành công!</Txt>
+        {state === 'aim' && !cameraAvailable && <ScrollView contentContainerStyle={st.permissionContent}>
+          <Icon name="camera-outline" size={68} color={C.white} />
+          <Txt s={23} w="700" c={C.white} center style={{ marginTop: z(18) }}>Chụp ảnh vật cần phân loại</Txt>
+          <Txt s={14} c="#e3efdf" center style={{ marginTop: z(12), lineHeight: z(21) }}>Cho phép camera để chụp ảnh. Bạn cũng có thể chọn ảnh có sẵn hoặc chọn vật liệu trực tiếp.</Txt>
+          {!cameraFailed && <Btn title={permission && !permission.canAskAgain ? 'Mở cài đặt camera' : 'Cho phép camera'} onPress={allowCamera} h={48} style={{ marginTop: z(24), width: '100%' }} />}
+          {cameraFailed && <Btn title="Thử mở lại camera" onPress={() => { setCameraFailed(false); setReady(false); setError(''); }} h={48} style={{ marginTop: z(24), width: '100%' }} />}
+          <Btn title="Chọn ảnh từ thư viện" onPress={pickImage} disabled={busy} h={46} bg="#e5f3df" color={C.greenDeep} style={{ marginTop: z(12), width: '100%' }} />
+          <Press label="Chọn loại rác thủ công" onPress={() => choose(null, 'manual')} style={{ padding: z(20) }}><Txt s={14} w="600" c={C.white}>Chọn loại rác thủ công</Txt></Press>
+        </ScrollView>}
+        {state === 'aim' && cameraAvailable && <>
+          <View pointerEvents="none" style={st.viewFinder}><View style={st.finderCorner} /><View style={[st.finderCorner, { right: 0, left: undefined, transform: [{ rotate: '90deg' }] }]} /><View style={[st.finderCorner, { bottom: 0, top: undefined, transform: [{ rotate: '-90deg' }] }]} /><View style={[st.finderCorner, { right: 0, left: undefined, bottom: 0, top: undefined, transform: [{ rotate: '180deg' }] }]} /></View>
+          <Txt s={13} c={C.white} center style={{ position: 'absolute', bottom: z(160), left: z(28), right: z(28), backgroundColor: 'rgba(0,0,0,.45)', padding: z(10), borderRadius: z(12) }}>Đặt vật vào giữa khung. Sau khi chụp, bạn sẽ chọn loại vật liệu.</Txt>
+          <View style={st.camBottom}>
+            <Press label="Chọn ảnh từ thư viện" onPress={pickImage} disabled={busy} style={st.cameraControl}><Icon name="images-outline" size={30} color={C.white} /></Press>
+            <Press label="Chụp ảnh" onPress={shoot} disabled={busy || !ready} style={[st.shutter, (busy || !ready) && { opacity: 0.45 }]}>{busy && <ActivityIndicator color={C.green} />}</Press>
+            <Press label="Đổi camera" onPress={() => { setReady(false); setFacing(f => f === 'back' ? 'front' : 'back'); }} disabled={busy} style={st.cameraControl}><Icon name="camera-reverse-outline" size={32} color={C.white} /></Press>
           </View>
-        )}
-        {state === 'result' && (
-          <>
-            <View style={st.resPop}>
-              <Img name="bottle" style={{ width: z(68), height: z(102) }} mode="contain" />
-              <View style={{ flex: 1, alignItems: 'center' }}>
-                <Txt s={14} c="#999">Kết quả</Txt>
-                <Txt s={20} w="500">Chai nhựa</Txt>
-              </View>
-            </View>
-            <Btn title="Chi tiết ....." onPress={() => nav.replace('scanResult')} h={58} s={16} radius={30} style={st.detailBtn} />
-          </>
-        )}
+          <Press label="Không chụp, chọn thủ công" onPress={() => choose(null, 'manual')} style={{ position: 'absolute', alignSelf: 'center', bottom: z(12), padding: z(8) }}><Txt s={12} c={C.white}>Chọn thủ công</Txt></Press>
+        </>}
+        {error && state === 'aim' ? <View accessibilityRole="alert" style={st.errorBanner}><Txt s={13} c="#7b2a17" center>{error}</Txt></View> : null}
       </View>
-      <SafeAreaView edges={['bottom']} style={{ height: z(40) }} />
-      <Overlay visible={state === 'fail'} onClose={() => setState('aim')} dim="rgba(255,255,255,0.35)">
-        <View style={st.failCard}>
-          <Press label="Đóng" onPress={() => setState('aim')} style={{ position: 'absolute', right: z(14), top: z(12) }}><Icon name="close" size={20} /></Press>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(16) }}>
-            <Txt s={34} w="900" c={C.red}>!</Txt>
-            <Txt s={18} w="500" center style={{ width: z(190) }}>Không nhận diện được rác</Txt>
+      <SafeAreaView edges={['bottom']} />
+      <Overlay visible={state === 'choose'} onClose={() => { setState('aim'); setError(''); }} dim="rgba(0,0,0,0.42)">
+        <View style={st.chooseCard}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(10) }}>
+            <Txt s={21} w="700" c={C.greenDeep} style={{ flex: 1 }}>Vật này làm từ gì?</Txt>
+            <Press label="Đóng chọn vật liệu" onPress={() => { setState('aim'); setError(''); }} style={{ padding: z(8) }}><Icon name="close" size={22} /></Press>
           </View>
-          <View style={{ flexDirection: 'row', gap: z(10), marginTop: z(26) }}>
-            <Btn title="Quét lại" onPress={() => { setImage('cam_bg'); setState('aim'); }} bg="#c8e6c9" color="#333" s={13} w="600" h={50} icon={<Icon name="refresh" size={20} color="#333" />} style={{ width: z(146) }} />
-            <Btn title="Sổ tay rác" onPress={() => nav.replace('handbook')} s={13} w="600" h={50} icon={<Icon name="arrow-forward" size={20} color={C.white} />} style={{ width: z(146), flexDirection: 'row-reverse' }} />
-          </View>
+          {imageUri && <Image source={{ uri: imageUri }} style={st.photoThumb} resizeMode="cover" />}
+          <Txt s={13} c="#586653" style={{ marginTop: z(10), lineHeight: z(19) }}>Chọn vật liệu bạn nhìn thấy để nhận hướng dẫn phù hợp.</Txt>
+          {error ? <Txt s={12} c="#a73d27" accessibilityRole="alert" style={{ marginTop: z(8) }}>{error}</Txt> : null}
+          <TextInput value={filter} onChangeText={setFilter} placeholder="Tìm nhựa, giấy, pin…" placeholderTextColor="#81917c" style={st.searchInput} accessibilityLabel="Tìm loại vật liệu" />
+          <ScrollView style={{ maxHeight: z(imageUri ? 290 : 420) }} keyboardShouldPersistTaps="handled">
+            {materials.map(item => <Press key={item.id} label={`Chọn ${item.name}`} onPress={() => confirmMaterial(item)} style={st.materialRow}>
+              <Img name={item.img} style={{ width: z(44), height: z(44), borderRadius: z(9) }} />
+              <View style={{ flex: 1 }}><Txt s={15} w="600">{item.name}</Txt><Txt s={11} c="#687a60" style={{ marginTop: z(3) }}>{item.categoryLabel}</Txt></View><Icon name="chevron-forward" size={20} color={C.greenDeep} />
+            </Press>)}
+            {materials.length === 0 && <View style={{ padding: z(20) }}><Txt s={14} center>Chưa tìm thấy vật liệu phù hợp.</Txt><Press label="Mở sổ tay rác" onPress={() => nav.replace('handbookList')} style={{ padding: z(15) }}><Txt s={14} center c={C.greenDeep}>Tra cứu trong sổ tay rác</Txt></Press></View>}
+          </ScrollView>
+          <Press label="Chọn ảnh khác" onPress={pickImage} disabled={busy} style={{ paddingTop: z(14), paddingBottom: z(6) }}><Txt s={13} c={C.greenDeep} center>{busy ? 'Đang mở thư viện…' : imageUri ? 'Chọn ảnh khác' : 'Thêm ảnh từ thư viện'}</Txt></Press>
         </View>
       </Overlay>
     </View>
   );
 }
 
-export function Loading({ style, label = 'Loading...' }) {
+// Shared loading artwork is also used by CreatePost; preserve its export.
+export function Loading({ style, label = 'Đang xử lý…' }) {
   const spin = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const a = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 1200, easing: Easing.linear, useNativeDriver: true }));
-    a.start();
-    return () => a.stop();
-  }, []);
+    const animation = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 1200, easing: Easing.linear, useNativeDriver: true }));
+    animation.start();
+    return () => animation.stop();
+  }, [spin]);
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const dots = [[0, -42, 26, '#1f4d1f'], [42, 0, 28, '#1f4d1f'], [0, 42, 34, '#7cc07c'], [-42, 0, 40, '#7cc07c']];
-  return (
-    <View style={[st.loading, style]}>
-      <Animated.View style={{ width: z(130), height: z(130), transform: [{ rotate }] }}>
-        {dots.map(([x, y, d, c], i) => (
-          <View key={i} style={{ position: 'absolute', left: z(65 + x - d / 2), top: z(65 + y - d / 2), width: z(d), height: z(d), borderRadius: z(d), backgroundColor: c }} />
-        ))}
-      </Animated.View>
-      <Txt s={22} w="500" c="#444" style={{ marginTop: z(30) }}>{label}</Txt>
-    </View>
-  );
+  return <View accessibilityRole="progressbar" accessibilityLabel={label} style={[st.loading, style]}>
+    <Animated.View style={{ width: z(130), height: z(130), transform: [{ rotate }] }}>{dots.map(([x, y, d, color], i) => <View key={i} style={{ position: 'absolute', left: z(65 + x - d / 2), top: z(65 + y - d / 2), width: z(d), height: z(d), borderRadius: z(d), backgroundColor: color }} />)}</Animated.View>
+    <Txt s={20} w="500" c="#444" style={{ marginTop: z(30) }}>{label}</Txt>
+  </View>;
 }
 
-// Kết quả quét rác (205:9734) + popup chúc mừng (205:9767).
+// Results (205:9734) and congratulations (205:9767) are data driven.
 export function ScanResult() {
   const nav = useNav();
   const store = useStore();
+  const params = nav.route.params ?? {};
+  const material = materialFor(params.materialId);
   const [done, setDone] = useState(false);
-  const claim = () => { if (!done) { setDone(true); store.addPoints(5, 'Phân loại rác nhựa'); } };
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const [weight, setWeight] = useState(params.weightKg != null ? String(params.weightKg) : '');
+  const claimed = (store.scans ?? []).some(scan => scan.id === params.scanId);
+  const operation = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const claim = async () => {
+    if (operation.current || claimed || !material || !params.scanId) return;
+    const parsed = parseWeight(weight);
+    if (!parsed.ok) { setError(parsed.error); return; }
+    operation.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const savedImageUri = params.imageUri ? await persistMedia(params.imageUri) : null;
+      const result = await store.recordScan({ id: params.scanId, materialId: material.id, label: material.name.toLocaleLowerCase('vi'), category: material.category, weightKg: parsed.value, imageUri: savedImageUri, source: params.source ?? 'manual' });
+      if (!mounted.current) return;
+      if (result?.ok && result.persisted !== false) setDone(true);
+      else setError(result?.message || result?.reason || 'Chưa lưu được lần phân loại. Hãy thử lại.');
+    } catch { if (mounted.current) setError('Không lưu được dữ liệu. Vui lòng thử lại.'); }
+    finally { operation.current = false; if (mounted.current) setBusy(false); }
+  };
+  if (!material || !params.scanId) return <Screen active={null}><View style={{ padding: z(30), alignItems: 'center', gap: z(18), marginTop: z(60) }}><Icon name="scan-outline" size={60} color={C.green} /><Txt s={22} w="700" center>Chưa có kết quả phân loại</Txt><Txt s={14} center>Chụp ảnh hoặc chọn vật liệu để xem hướng dẫn.</Txt><Btn title="Bắt đầu phân loại" onPress={() => nav.replace('camera')} /></View></Screen>;
   return (
-    <Screen bg="#d6f0b8" topBg={C.green} light active="scan">
+    <Screen bg="#d6f0b8" topBg={C.green} light active={null}>
       <LinearGradient colors={[C.green, '#d6f0b8', '#eefbdc']} style={StyleSheet.absoluteFill} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(20), height: z(64) }}>
-        <Press label="Quay lại" onPress={nav.back} style={{ padding: z(4) }}><Icon name="chevron-back" size={26} color={C.white} /></Press>
-        <Txt s={28} w="700" c={C.white} style={{ flex: 1, textAlign: 'center', marginRight: z(34) }}>Kết quả quét rác</Txt>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(18), minHeight: z(64) }}>
+        <Press label="Quay lại" onPress={nav.back} style={{ padding: z(8) }}><Icon name="chevron-back" size={26} color={C.white} /></Press>
+        <Txt s={26} w="700" c={C.white} style={{ flex: 1, textAlign: 'center', marginRight: z(32) }}>Kết quả phân loại</Txt>
       </View>
-      <Scroll contentStyle={{ paddingHorizontal: z(14), alignItems: 'center' }}>
+      <Scroll contentStyle={{ paddingHorizontal: z(18), alignItems: 'center' }} keyboardShouldPersistTaps="handled">
         <View style={st.product}>
-          <Img name="bottle" style={{ width: z(68), height: z(102) }} mode="contain" />
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Txt s={18} w="500">Plastic Bottle</Txt>
-            <Txt s={18} w="500" style={{ marginTop: z(6) }}><Txt s={18} c={C.green}>♻ </Txt>Rác tái chế</Txt>
-          </View>
+          {params.imageUri && !photoFailed ? <Image source={{ uri: params.imageUri }} onError={() => setPhotoFailed(true)} style={{ width: z(78), height: z(88), borderRadius: z(8) }} resizeMode="cover" /> : <Img name={material.img} style={{ width: z(78), height: z(88) }} mode="contain" />}
+          <View style={{ flex: 1, marginLeft: z(18) }}><Txt s={22} w="700">{material.name}</Txt><Txt s={15} c={material.category === 'hazardous' ? '#b24021' : C.greenDeep} style={{ marginTop: z(7) }}>{material.categoryLabel}</Txt><Txt s={11} c="#75836c" style={{ marginTop: z(7) }}>Do bạn xác nhận</Txt></View>
         </View>
-        <Icon name="sunny-outline" size={30} color={C.green} />
-        {['🧼 Dấu hiệu: Trong suốt, nhẹ, có ký hiệu PET hoặc HDPE.', '🗑️ Phân loại: Bỏ vào thùng tái chế màu xanh lá.', '💧 Xử lý: Rửa sạch, làm khô trước khi bỏ.\n💡 Mẹo: Có thể tận dụng làm chậu cây nhỏ hoặc đồ'].map(t => (
-          <View key={t} style={st.tip}><Txt s={13} center>{t}</Txt></View>
-        ))}
-        <Btn title="🔍 Xem thùng rác gần đây" onPress={() => nav.reset('map')} radius={8} h={48} s={13} w="600" style={st.actionBtn} />
-        <Btn title="⭐ Tích điểm xanh" onPress={claim} radius={8} h={48} s={13} w="600" style={st.actionBtn} />
+        {[['leaf-outline', 'Phân loại', material.handling], ['water-outline', 'Chuẩn bị', material.desc], ['bulb-outline', 'Mẹo hữu ích', material.tips.join('\n')]].map(([icon, label, text]) => <View key={label} style={st.tip}><View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8), marginBottom: z(7) }}><Icon name={icon} size={20} color={C.greenDeep} /><Txt s={15} w="700" c={C.greenDeep}>{label}</Txt></View><Txt s={13} style={{ lineHeight: z(20) }}>{text}</Txt></View>)}
+        <Txt s={11} c="#56684d" center style={{ marginTop: z(14), lineHeight: z(17) }}>Làm theo nhãn phân loại tại nơi thu gom; màu thùng có thể khác giữa các địa điểm.</Txt>
+        <View style={st.weightCard}><Txt s={14} w="600">Khối lượng thực tế (không bắt buộc)</Txt><View style={{ flexDirection: 'row', alignItems: 'center', gap: z(12), marginTop: z(10) }}><TextInput value={weight} onChangeText={value => { setWeight(value); setError(''); }} editable={!claimed && !busy} keyboardType="decimal-pad" placeholder="Ví dụ 0,25" placeholderTextColor="#86927f" accessibilityLabel="Khối lượng rác tính bằng kg" style={[st.searchInput, { flex: 1, marginTop: 0 }]} /><Txt s={15}>kg</Txt></View><Txt s={11} c="#718368" style={{ marginTop: z(6) }}>Để trống nếu chưa cân. Khối lượng không được tự ước tính từ ảnh.</Txt></View>
+        {error ? <Txt s={13} c="#9f3020" accessibilityRole="alert" style={{ marginTop: z(12) }}>{error}</Txt> : null}
+        <Btn title={busy ? 'Đang lưu…' : claimed ? 'Đã ghi nhận lần phân loại này' : 'Xác nhận phân loại · +5 điểm'} onPress={claim} disabled={busy || claimed} radius={12} h={52} s={14} w="700" style={st.actionBtn} />
+        <Btn title="Tìm điểm thu gom" onPress={() => nav.go('map', { category: material.category })} bg="#f3fae8" color={C.greenDeep} radius={12} h={46} s={14} style={[st.actionBtn, { marginTop: z(12) }]} />
+        <View style={{ flexDirection: 'row', gap: z(8), marginTop: z(10) }}><Press label="Xem sổ tay" onPress={() => nav.go('handbookItem', { id: material.id })} style={{ padding: z(14) }}><Txt s={13} w="600" c={C.greenDeep}>Xem sổ tay</Txt></Press><Press label="Phân loại tiếp" onPress={() => nav.replace('camera')} style={{ padding: z(14) }}><Txt s={13} w="600" c={C.greenDeep}>Phân loại tiếp</Txt></Press></View>
       </Scroll>
-      <Overlay visible={done} onClose={() => nav.reset('home')} dim="rgba(255,255,255,0.45)">
-        <View style={st.congrats}>
-          <Press label="Đóng" onPress={() => nav.reset('home')} style={{ position: 'absolute', right: z(18), top: z(16) }}><Icon name="close" size={18} /></Press>
-          <Congrats />
-          <Txt s={14} center style={{ marginTop: z(12) }}>Bạn vừa phân loại rác nhựa{'\n'}tái chế thành công 👏</Txt>
-          <Img name="leaf_big" style={{ width: z(74), height: z(90), marginVertical: z(16) }} mode="contain" />
-          <Txt s={14}>Bạn nhận được <Txt s={14} w="800">5</Txt> điểm</Txt>
-          <Btn title="Đi đến trang tích điểm để đổi quà" onPress={() => nav.reset('rewards')} h={36} s={10} w="600" bg="#4caf50" style={{ width: z(228), marginTop: z(16) }} />
-          <Btn title="Trở về trang chủ" onPress={() => nav.reset('home')} h={32} s={10} w="600" bg="#4caf50" style={{ width: z(168), marginTop: z(12) }} />
-        </View>
-      </Overlay>
+      <Overlay visible={done} onClose={() => setDone(false)} dim="rgba(255,255,255,0.45)"><View style={st.congrats}>
+        <Press label="Đóng" onPress={() => setDone(false)} style={{ position: 'absolute', right: z(12), top: z(10), padding: z(8) }}><Icon name="close" size={20} /></Press>
+        <Congrats /><Txt s={14} center style={{ marginTop: z(12) }}>Đã ghi nhận lần phân loại{'\n'}{material.name.toLocaleLowerCase('vi')} của bạn!</Txt>
+        <Img name="leaf_big" style={{ width: z(74), height: z(90), marginVertical: z(16) }} mode="contain" /><Txt s={15}>Bạn nhận được <YellowText s={17}>5</YellowText> điểm</Txt>
+        <Btn title="Đến trang tích điểm" onPress={() => nav.reset('rewards')} h={42} s={13} w="700" style={{ width: '95%', marginTop: z(18) }} />
+        <Btn title="Phân loại tiếp" onPress={() => nav.replace('camera')} h={40} s={13} bg="#dcefcf" color={C.greenDeep} style={{ width: '95%', marginTop: z(10) }} />
+      </View></Overlay>
     </Screen>
   );
 }
 
 const st = StyleSheet.create({
-  introHead: { flexDirection: 'row', alignItems: 'center', height: z(110), backgroundColor: '#eef6fb', paddingRight: z(10) },
-  scanCard: { marginTop: z(48), marginHorizontal: z(30), height: z(384), borderRadius: z(20), backgroundColor: '#d7eed2', alignItems: 'center', justifyContent: 'center' },
-  bubble: { marginTop: z(22), alignSelf: 'center', width: z(222), borderWidth: 1, borderColor: '#555', backgroundColor: C.white, paddingVertical: z(10), paddingHorizontal: z(4) },
-  bubbleTail: { position: 'absolute', right: z(46), bottom: z(-14), width: z(18), height: z(18), backgroundColor: C.white, borderRightWidth: 1, borderBottomWidth: 1, borderColor: '#555', transform: [{ rotate: '45deg' }] },
-  camTop: { flexDirection: 'row', alignItems: 'center', gap: z(18), paddingHorizontal: z(16), paddingTop: z(24) },
-  camBottom: { position: 'absolute', left: z(50), right: z(50), bottom: z(24), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  shutter: { width: z(80), height: z(80), borderRadius: z(40), backgroundColor: C.white, borderWidth: z(4), borderColor: 'rgba(255,255,255,0.6)' },
-  loading: { width: z(311), height: z(370), borderRadius: z(20), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
-  okPop: { position: 'absolute', alignSelf: 'center', top: z(268), width: z(224), height: z(134), borderRadius: z(20), backgroundColor: '#f2fbe4', alignItems: 'center', justifyContent: 'center' },
-  okIcon: { width: z(36), height: z(36), borderRadius: z(18), backgroundColor: '#8bc34a', alignItems: 'center', justifyContent: 'center' },
-  resPop: { position: 'absolute', alignSelf: 'center', top: z(470), width: z(310), height: z(102), borderRadius: z(10), backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(20) },
-  detailBtn: { position: 'absolute', alignSelf: 'center', top: z(586), width: z(226), backgroundColor: C.green },
-  failCard: { width: z(320), borderRadius: z(20), backgroundColor: C.white, padding: z(20), paddingTop: z(30), alignItems: 'center' },
-  product: { width: z(355), height: z(108), marginTop: z(10), marginBottom: z(20), borderRadius: z(10), backgroundColor: C.white, borderWidth: 1, borderColor: '#999', flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(30) },
-  tip: { width: z(398), minHeight: z(58), borderRadius: z(15), backgroundColor: '#f2fbea', borderWidth: 1, borderColor: '#c8d8c0', justifyContent: 'center', padding: z(10), marginTop: z(26) },
-  actionBtn: { width: z(220), marginTop: z(44), ...shadow(4, 4, 0.25) },
-  congrats: { width: z(310), borderRadius: z(30), backgroundColor: '#f6fde8', alignItems: 'center', paddingVertical: z(36), paddingHorizontal: z(16) },
+  introHead: { flexDirection: 'row', alignItems: 'center', minHeight: z(100), backgroundColor: '#eef6fb', paddingRight: z(8) },
+  scanCard: { marginTop: z(30), marginHorizontal: z(28), minHeight: z(330), paddingVertical: z(30), borderRadius: z(24), backgroundColor: '#d7eed2', alignItems: 'center', justifyContent: 'center' },
+  bubble: { marginTop: z(24), alignSelf: 'center', width: '72%', borderWidth: 1, borderColor: '#78916f', borderRadius: z(10), backgroundColor: C.white, padding: z(14) },
+  bubbleTail: { position: 'absolute', left: z(30), bottom: z(-9), width: z(16), height: z(16), backgroundColor: C.white, borderRightWidth: 1, borderBottomWidth: 1, borderColor: '#78916f', transform: [{ rotate: '45deg' }] },
+  recentRow: { flexDirection: 'row', alignItems: 'center', gap: z(12), paddingVertical: z(12), borderBottomWidth: 1, borderBottomColor: '#e5eddf' },
+  camTop: { flexDirection: 'row', alignItems: 'center', gap: z(10), paddingHorizontal: z(14), paddingTop: z(14) },
+  cameraControl: { padding: z(10), borderRadius: z(28), minWidth: z(44), minHeight: z(44), alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,.3)' },
+  permissionContent: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: z(34), paddingBottom: z(100) },
+  camBottom: { position: 'absolute', left: z(40), right: z(40), bottom: z(58), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  shutter: { width: z(76), height: z(76), borderRadius: z(38), backgroundColor: C.white, borderWidth: z(5), borderColor: '#cddfc6', alignItems: 'center', justifyContent: 'center' },
+  viewFinder: { position: 'absolute', left: '15%', right: '15%', top: '25%', height: '35%' },
+  finderCorner: { position: 'absolute', left: 0, top: 0, width: z(32), height: z(32), borderLeftWidth: z(4), borderTopWidth: z(4), borderColor: '#c5f2a5', borderTopLeftRadius: z(10) },
+  errorBanner: { position: 'absolute', left: z(16), right: z(16), bottom: z(210), backgroundColor: '#fff3e8', borderRadius: z(12), padding: z(12) },
+  chooseCard: { width: '100%', maxWidth: z(390), maxHeight: '92%', borderRadius: z(24), backgroundColor: C.white, padding: z(20) },
+  photoThumb: { width: '100%', height: z(110), borderRadius: z(12), marginTop: z(10) },
+  materialRow: { flexDirection: 'row', gap: z(12), alignItems: 'center', minHeight: z(66), paddingVertical: z(8), borderBottomWidth: 1, borderBottomColor: '#e7eddf' },
+  searchInput: { minHeight: z(46), borderWidth: 1, borderColor: '#cadbc1', backgroundColor: '#f7fbf3', borderRadius: z(10), paddingHorizontal: z(13), paddingVertical: z(10), fontSize: z(14), color: '#23321c', marginTop: z(14) },
+  loading: { width: z(311), maxWidth: '100%', height: z(370), borderRadius: z(20), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  product: { width: '100%', minHeight: z(120), marginTop: z(12), marginBottom: z(8), borderRadius: z(14), backgroundColor: C.white, borderWidth: 1, borderColor: '#bdd5a9', flexDirection: 'row', alignItems: 'center', padding: z(18) },
+  tip: { width: '100%', minHeight: z(78), borderRadius: z(15), backgroundColor: '#f2fbea', borderWidth: 1, borderColor: '#c8d8c0', padding: z(16), marginTop: z(14) },
+  weightCard: { width: '100%', backgroundColor: '#f5fbed', borderRadius: z(14), padding: z(16), marginTop: z(20) },
+  actionBtn: { width: '100%', marginTop: z(20), ...shadow(3, 4, 0.15) },
+  congrats: { width: z(320), maxWidth: '100%', borderRadius: z(30), backgroundColor: '#f6fde8', alignItems: 'center', paddingVertical: z(36), paddingHorizontal: z(24) },
 });

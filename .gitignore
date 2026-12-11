@@ -6,3 +6,12 @@ dist-native/
 .env
 .env.*
 !.env.example
+
+dist-web/
+dist-release/
+dist-qa/
+dist-startup-dev/
+dist-*/
+GreenSteps_Gemini.env
+qa-output/
+.env.local

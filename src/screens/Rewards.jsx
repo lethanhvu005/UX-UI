@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from '../primitives';
+import { LinearGradient } from '../primitives';
 import { C, z, shadow } from '../theme';
-import { Btn, Congrats, Icon, Img, Overlay, Press, Screen, Scroll, Txt } from '../ui';
+import { Btn, Congrats, Icon, Img, Overlay, Press, Screen, Scroll, Txt, YellowText } from '../ui';
 import { useNav, useStore } from '../nav';
 import { CHECKIN, GIFTS } from '../data/content';
+import { nextCheckin, filterHistory, earned } from '../services/progress';
+import { scheduleDailyReminder, cancelReminder } from '../services/notifications';
 
 const LEVELS = [[0, 'Mầm xanh'], [100, 'Người Bảo Vệ Trái Đất'], [200, 'Chiến Binh Tái Chế'], [350, 'Đại sứ xanh'], [500, 'Người Gìn Giữ Hành Tinh'], [700, 'Anh Hùng Sinh Thái']];
 export function levelOf(total) {
@@ -31,7 +33,7 @@ function PointsHeader({ title, emoji, right, children }) {
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: z(16) }}>
         <RedPlus />
-        <Txt s={28} w="700" c={C.white} style={{ marginLeft: z(8), flex: 1 }}>{store.points} điểm</Txt>
+        <Txt s={28} w="700" c={C.white} style={{ marginLeft: z(8), flex: 1 }}>{store.points} <Txt s={28} w="700" c={C.black}>điểm</Txt></Txt>
         {right}
       </View>
       {children}
@@ -79,7 +81,7 @@ export function Rewards() {
               <Txt s={22} w="700" c={C.white}>{store.user.name}</Txt>
               <Txt s={14} c="#eaf5ea" style={{ marginTop: z(4) }}>Cấp độ {lv.level} - {lv.name}</Txt>
             </View>
-            <SmallPill title="Tìm thêm điểm" onPress={() => nav.go('convert')} />
+            <SmallPill title="Tìm thêm điểm" onPress={() => nav.go('gifts')} />
           </View>
         </View>
         <View style={st.totalCard}>
@@ -94,8 +96,9 @@ export function Rewards() {
           <Txt s={18} w="600" c={C.green}>{store.points} <Txt s={18} w="600">điểm</Txt></Txt>
         </View>
         <Txt s={16} w="600" center style={{ marginTop: z(22) }}>👉 {lv.remain ? `Chỉ còn ${lv.remain} điểm nữa để lên cấp!` : 'Bạn đã đạt cấp cao nhất!'}</Txt>
-        <View style={{ height: z(1340), marginTop: z(4) }}>
+        <View style={{ height: z(1340), marginTop: z(14) }}>
           <Img name="level_map" style={StyleSheet.absoluteFill} />
+          <View style={st.mapBadge} pointerEvents="none"><Txt s={8} w="700" c={C.white}>Cách tính điểm</Txt></View>
           <Press label="Cách tính điểm" onPress={() => nav.go('convert')} style={[st.hit, { top: 0 }]} />
           <Press label="Phần thưởng" onPress={() => nav.go('gifts')} style={[st.hit, { top: z(85) }]} />
           <Press label="Lịch sử" onPress={() => nav.go('history')} style={[st.hit, { top: z(175) }]} />
@@ -126,6 +129,10 @@ export function Convert() {
         <Txt s={13} c="#444" center style={{ marginHorizontal: z(30), marginTop: z(6) }}>Hãy cùng chung tay bảo vệ môi trường! Mỗi lần bạn phân loại rác đúng cách, hệ thống sẽ cộng điểm xanh tương ứng. Điểm xanh có thể quy đổi thành phần thưởng, voucher hoặc trồng cây gây quỹ.</Txt>
         <View style={{ height: z(395) }}>
           <Img name="convert_diagram" style={StyleSheet.absoluteFill} />
+          {/* 3 thùng rác tương tác khớp Figma 205:6707 -> RacTaiChe / RacVoCo / RacHuuCo */}
+          <Press label="Rác tái chế" onPress={() => nav.go('wasteGroup', { id: 'recycle' })} style={{ position: 'absolute', left: z(24), top: z(30), width: z(130), height: z(165) }} />
+          <Press label="Rác vô cơ" onPress={() => nav.go('wasteGroup', { id: 'inorganic' })} style={{ position: 'absolute', right: z(24), top: z(30), width: z(130), height: z(165) }} />
+          <Press label="Rác hữu cơ" onPress={() => nav.go('wasteGroup', { id: 'organic' })} style={{ position: 'absolute', alignSelf: 'center', top: z(180), width: z(140), height: z(165) }} />
           <Press label="Đổi thưởng" onPress={() => nav.go('gifts')} style={st.redeem}><Txt s={13} w="700">Đổi thưởng 👉</Txt></Press>
         </View>
       </Scroll>
@@ -139,30 +146,42 @@ const TABS = [['recycle', '♻️ Đồ tái chế'], ['voucher', '🎫 Voucher'
 export function Gifts() {
   const nav = useNav();
   const store = useStore();
-  const [tab, setTab] = useState('recycle');
+  const [tab, setTab] = useState(nav.route.params?.tab ?? 'recycle');
   const [dayGift, setDayGift] = useState(0);
   const [confirm, setConfirm] = useState(null);
   const [got, setGot] = useState(null);
   const [toast, setToast] = useState(false);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(false), 2200); return () => clearTimeout(t); }, [toast]);
-  const checkedToday = store.lastCheckin === new Date().toDateString();
-  const today = CHECKIN[store.checkinDay % 7];
-  const claim = () => {
-    if (checkedToday) return;
-    const pts = today[1] || 5;
-    store.addPoints(pts, 'Điểm danh hằng ngày');
-    store.update(s => ({ lastCheckin: new Date().toDateString(), checkinDay: (s.checkinDay + 1) % 7 }));
-    setDayGift(pts);
+  const busy = useRef(false);
+  const [working, setWorking] = useState(false);
+  const [issue, setIssue] = useState('');
+  const status = nextCheckin(store);
+  const checkedToday = status.checkedToday;
+  const today = CHECKIN[status.index];
+  const claim = async () => {
+    if (busy.current || checkedToday) return;
+    busy.current=true; setWorking(true);setIssue('');
+    try { const result=await store.checkin(); if(result.ok) setDayGift(result.points); else setIssue(result.reason); }
+    finally {busy.current=false;setWorking(false);}
   };
-  const redeem = () => {
-    const g = confirm; setConfirm(null);
-    if (store.points < g.cost) { Alert.alert('Chưa đủ điểm', `Bạn cần thêm ${g.cost - store.points} điểm để đổi “${g.name}”.`); return; }
-    store.addPoints(-g.cost, `Đổi quà “${g.name}”`);
-    setGot(g);
+  const redeem = async () => {
+    if(busy.current || !confirm) return;
+    busy.current=true;setWorking(true);setIssue('');
+    try { const result=await store.redeemGift({giftId:confirm.id,requestId:confirm.requestId}); if(result.ok) {setGot({...result.gift,receipt:result.redemption});setConfirm(null);} else {setIssue(result.reason);setConfirm(null);} }
+    finally {busy.current=false;setWorking(false);}
   };
-  const toggleReminder = () => {
-    store.update(s => ({ reminder: !s.reminder }));
-    if (!store.reminder) setToast(true);
+  const toggleReminder = async () => {
+    if(busy.current) return;
+    busy.current=true;setWorking(true);setIssue('');
+    try {
+      if(store.reminder) {
+        const result=await cancelReminder(store.reminderId);
+        if(result.ok) store.update(()=>({reminder:false,reminderId:null})); else setIssue(result.message);
+      } else {
+        const result=await scheduleDailyReminder({id:`checkin-${store.user.id||'demo'}`,title:'Một ngày sống xanh',body:'Điểm danh và ghi lại hành động xanh của bạn hôm nay.',hour:20,minute:0,route:'gifts'});
+        if(result.ok) {store.update(()=>({reminder:true,reminderId:result.notificationId}));setToast(true);} else setIssue(result.message);
+      }
+    } finally {busy.current=false;setWorking(false);}
   };
   return (
     <Screen bg="#f1f8ee" topBg={C.green} light active="rewards">
@@ -172,30 +191,33 @@ export function Gifts() {
           <View style={st.checkCard}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Txt s={15} w="500" style={{ flex: 1 }}>Điểm danh nhận điểm mỗi ngày</Txt>
-              <Press label="Nhắc tôi" onPress={toggleReminder} style={[st.remind, store.reminder && { borderColor: '#999' }]}>
+              <Press label="Nhắc tôi" disabled={working} onPress={toggleReminder} style={[st.remind, store.reminder && { borderColor: '#999' }]}>
                 <Txt s={9} c={store.reminder ? '#999' : C.green}>{store.reminder ? 'Hủy lời nhắc' : 'Nhắc tôi'}</Txt>
               </Press>
             </View>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: z(12) }}>
               {CHECKIN.map(([label, pts, img], i) => {
-                const done = i < store.checkinDay || (checkedToday && store.checkinDay === 0);
+                const done = i < status.index || (checkedToday && i === status.index);
+                const isToday = i === status.index && !checkedToday;
                 return (
-                  <View key={label} style={[st.day, i === store.checkinDay && !checkedToday && { borderColor: C.green, borderWidth: 2 }]}>
+                  <Press key={label} label={label} disabled={!isToday || working} onPress={claim} style={[st.day, isToday && { borderColor: C.green, borderWidth: 2 }]}>
                     <Txt s={9} c={i === 0 ? '#777' : C.black}>{label}</Txt>
                     {done ? <Icon name="checkmark-circle-outline" size={26} color="#555" /> : <Img name={img} style={{ width: z(30), height: z(28) }} mode="contain" />}
-                    {pts ? <Txt s={6} c={C.white} style={st.dayPts}>+{pts} điểm</Txt> : <View style={{ height: z(9) }} />}
-                  </View>
+                    {pts ? <Txt s={9} c={C.white} style={st.dayPts}>+{pts} điểm</Txt> : <View style={{ height: z(9) }} />}
+                  </Press>
                 );
               })}
             </View>
-            <Press label="Nhận điểm" onPress={claim} style={st.claim}>
-              <Txt s={14} w="700" c={C.white}>{checkedToday ? 'Quay lại ngày mai nhé' : <>Nhận ngay <Txt s={14} w="700" c="#f2e600">{today[1] || 5}</Txt> điểm</>}</Txt>
+            <Press label="Nhận điểm" disabled={checkedToday || working} onPress={claim} style={st.claim}>
+              <Txt s={14} w="700" c={C.white}>{working ? 'Đang xử lý…' : checkedToday ? 'Quay lại ngày mai nhé' : <>Nhận ngay <Txt s={14} w="700" c="#f2e600">{today[1] || 5}</Txt> điểm</>}</Txt>
             </Press>
           </View>
         </PointsHeader>
-        <View style={{ height: z(70) }} />
+        <View pointerEvents="none" style={{ height: z(20) }} />
+        {!!issue && <Txt s={13} c={C.red} center style={{marginHorizontal:z(24),marginBottom:z(16)}} accessibilityLiveRegion="polite">{issue}</Txt>}
+        <Press label="Quà của tôi" onPress={()=>nav.go('myGifts')} style={{alignSelf:'flex-end',marginRight:z(24),marginBottom:z(16)}}><Txt s={14} w="700" c={C.greenDeep}>Quà của tôi ({store.redemptions?.length ?? 0}) →</Txt></Press>
         <Txt s={20} w="800" c={C.green} center>🎁 ĐỔI CÁC PHẦN QUÀ</Txt>
-        <Txt s={14} c="#333" center style={{ marginTop: z(8), fontStyle: 'italic' }}>Gom rác, tích xanh  - Đổi quà thật nhanh!</Txt>
+        <Txt s={14} c="#333" center style={{ marginTop: z(8), fontStyle: 'italic' }}>Danh mục quà của bản trải nghiệm</Txt>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: z(6), marginTop: z(16) }}>
           {TABS.map(([id, label]) => (
             <Press key={id} label={label} onPress={() => setTab(id)} style={[st.tab, tab === id && { backgroundColor: C.green }]}>
@@ -206,7 +228,7 @@ export function Gifts() {
         <Txt s={11} center style={{ marginTop: z(16) }}>🌱 Phân loại rác - Sống xanh mỗi ngày cùng GreenSteps ♻️</Txt>
         <View style={st.grid}>
           {GIFTS[tab].map(g => (
-            <Press key={g.id} label={g.name} onPress={() => setConfirm(g)} style={st.gift}>
+            <Press key={g.id} label={g.name} onPress={() => {setIssue('');setConfirm({...g,requestId:`redeem-${Date.now()}-${Math.random().toString(36).slice(2,8)}`});}} style={st.gift}>
               <Img name={g.img} style={{ width: z(146), height: z(72), borderRadius: z(8) }} />
               <Txt s={13} w="700" c={C.green} center style={{ marginTop: z(8) }}>{g.name}</Txt>
               <Txt s={10} center style={{ marginTop: z(2) }}>{g.desc}</Txt>
@@ -221,7 +243,7 @@ export function Gifts() {
           <Img name="logo" style={{ width: z(48), height: z(48), borderRadius: z(24) }} />
           <View style={{ flex: 1, marginLeft: z(14) }}>
             <View style={{ flexDirection: 'row' }}><Txt s={13} w="700" style={{ flex: 1 }}>GreenSteps</Txt><Txt s={10} c="#888">Bây giờ</Txt></View>
-            <Txt s={11} c="#333" style={{ marginTop: z(4) }}>“Đã đặt nhắc nhở! Hẹn bạn quay lại vào ngày mai để nhận thưởng nhé 🎁.”</Txt>
+            <Txt s={11} c="#333" style={{ marginTop: z(4) }}>Đã đặt nhắc nhở lúc 20:00 mỗi ngày. Hẹn bạn quay lại sống xanh!</Txt>
           </View>
         </View>
       )}
@@ -230,18 +252,18 @@ export function Gifts() {
           <Press label="Đóng" onPress={() => setDayGift(0)} style={{ alignSelf: 'flex-end', marginRight: z(30) }}><Icon name="close-circle-outline" size={26} /></Press>
           <Congrats s={24} />
           <Img name="tree_award" style={{ width: z(146), height: z(140), marginVertical: z(8) }} mode="contain" />
-          <Txt s={17}>Bạn nhận được <Txt s={17} w="800">{dayGift}</Txt> điểm</Txt>
-          <Btn title="Đổi quà 🎁" onPress={() => setDayGift(0)} h={40} radius={20} bg="#2e9d38" style={{ marginTop: z(14), width: z(110) }} />
+          <Txt s={17}>Bạn nhận được <YellowText s={19}>{dayGift}</YellowText> điểm</Txt>
+          <Btn title="Đổi quà 🎁" onPress={() => setDayGift(0)} h={40} radius={20} bg="#4caf50" color={C.black} style={{ marginTop: z(14), width: z(118) }} />
         </View>
       </Overlay>
       <Overlay visible={!!confirm} onClose={() => setConfirm(null)}>
         {confirm && (
           <View style={st.confirm}>
-            <Txt s={18} w="600">Xác nhận đổi quà?</Txt>
-            <Txt s={14} center style={{ marginTop: z(12) }}>Bạn đang có {store.points} điểm. Quà{'\n'}<Txt s={14} w="700">"{confirm.name}"</Txt> cần {confirm.cost} điểm.</Txt>
+            <Txt s={18} w="700">Xác nhận đổi quà?</Txt>
+            <Txt s={14} center style={{ marginTop: z(12) }}>Bạn đang có {store.points} điểm. Quà{'\n'}<Txt s={14} w="700">"{confirm.name}"</Txt> cần <Txt s={14} w="700">{confirm.cost}</Txt> điểm.</Txt>
             <View style={{ flexDirection: 'row', gap: z(22), marginTop: z(20) }}>
-              <Btn title="Đổi ngay" onPress={redeem} radius={6} h={36} s={14} bg="#2e9d38" style={{ width: z(82) }} />
-              <Btn title="Hủy" onPress={() => setConfirm(null)} radius={6} h={36} s={14} bg="#c4c4c4" color={C.black} style={{ width: z(82) }} />
+              <Btn title="Đổi ngay" disabled={working} loading={working} onPress={redeem} radius={8} h={36} s={14} bg="#4caf50" color={C.black} style={{ width: z(90) }} />
+              <Btn title="Hủy" onPress={() => setConfirm(null)} radius={8} h={36} s={14} bg="#bdbdbd" color={C.black} style={{ width: z(90) }} />
             </View>
           </View>
         )}
@@ -251,9 +273,9 @@ export function Gifts() {
           <View style={[st.confirm, { width: z(306), paddingVertical: z(24) }]}>
             <Congrats s={22} />
             <Img name={got.img === 'gift_pot' ? 'gift_pot_big' : got.img} style={{ width: z(176), height: z(130), borderRadius: z(6), marginTop: z(14) }} />
-            <Txt s={16} w="600" center style={{ marginTop: z(14) }}>Bạn nhận được <Txt s={16} w="900" c="#e6d600" style={{ textShadowColor: '#555', textShadowRadius: 1 }}>{got.name.toLowerCase()}</Txt></Txt>
-            <Txt s={13} center style={{ marginTop: z(8) }}>“Kiếm thật nhiều điểm để đổi nhiều phần quà hấp dẫn”</Txt>
-            <Btn title="Nhận ngay" onPress={() => setGot(null)} h={46} s={16} bg="#4caf50" style={{ marginTop: z(14), width: z(124) }} />
+            <Txt s={16} w="700" center style={{ marginTop: z(14) }}>Bạn nhận được <YellowText s={16}>{got.name.toLowerCase()}</YellowText></Txt>
+            <Txt s={13} center style={{ marginTop: z(8) }}>Đã lưu vào Quà của tôi. Đây là phiếu minh họa, chưa áp dụng tại cửa hàng.</Txt>
+            <Btn title="Xem quà" onPress={() => {setGot(null);nav.go('myGifts');}} h={46} s={16} bg="#4caf50" color={C.black} style={{ marginTop: z(14), width: z(132) }} />
           </View>
         )}
       </Overlay>
@@ -266,7 +288,9 @@ export function History() {
   const nav = useNav();
   const store = useStore();
   const [tab, setTab] = useState('all');
-  const list = tab === 'all' ? store.history : store.history.slice(0, tab === 'month' ? 6 : 3);
+  const list = filterHistory(store.history, tab);
+  const weekGain = earned(filterHistory(store.history,'week'));
+  const monthGain = earned(filterHistory(store.history,'month'));
   return (
     <Screen bg="#f1f8ee" topBg={C.green} light active="rewards">
       <View style={[st.pHead, { borderBottomLeftRadius: z(20), borderBottomRightRadius: z(20), paddingBottom: z(20) }]}>
@@ -276,8 +300,8 @@ export function History() {
           <Icon name="ellipsis-vertical" size={22} color={C.white} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: z(16) }}>
-          <RedPlus /><Txt s={28} w="700" c={C.white} style={{ marginLeft: z(8), flex: 1 }}>{store.points} điểm</Txt>
-          <SmallPill title="Tìm thêm điểm" onPress={() => nav.go('convert')} />
+          <RedPlus /><Txt s={28} w="700" c={C.white} style={{ marginLeft: z(8), flex: 1 }}>{store.points} <Txt s={28} w="700" c={C.black}>điểm</Txt></Txt>
+          <SmallPill title="Tìm thêm điểm" onPress={() => nav.go('games')} />
         </View>
       </View>
       <Scroll contentStyle={{ paddingHorizontal: z(34) }}>
@@ -291,16 +315,17 @@ export function History() {
           ))}
         </View>
         <View style={st.summary}>
-          {[['+ 30', 'Điểm tuần này'], ['+ 60', 'Điểm tháng này'], [String(store.total), 'Điểm tổng tích lũy']].map(([v, l]) => (
+          {[[`+ ${weekGain}`, 'Điểm tuần này'], [`+ ${monthGain}`, 'Điểm tháng này'], [String(store.total), 'Điểm tổng tích lũy']].map(([v, l]) => (
             <View key={l} style={{ alignItems: 'center' }}><Txt s={13} w="700" c={C.green}>{v}</Txt><Txt s={11} style={{ marginTop: z(12) }}>{l}</Txt></View>
           ))}
         </View>
         <View style={{ marginTop: z(26), borderLeftWidth: z(3), borderLeftColor: C.green, paddingLeft: z(4) }}>
+          {list.length === 0 && <Txt s={14} c={C.grey} center style={{padding:z(24)}}>Chưa có giao dịch trong khoảng thời gian này.</Txt>}
           {list.map(([date, label, n], i) => (
             <View key={i} style={st.hRow}>
               <Icon name="leaf" size={22} color="#6abf3a" />
               <Txt s={13} w="500" c={C.green} style={{ width: z(96), marginLeft: z(8) }}>{date}</Txt>
-              <Txt s={11} style={{ flex: 1 }} numberOfLines={1}>{label}</Txt>
+              <Txt s={12} style={{ flex: 1, marginRight:z(8) }}>{label}</Txt>
               <Txt s={13} w="600" c={n < 0 ? C.black : C.green}>{n > 0 ? `+ ${n}` : n}</Txt>
             </View>
           ))}
@@ -320,13 +345,14 @@ const st = StyleSheet.create({
   totalCard: { marginTop: z(-44), marginHorizontal: z(24), borderRadius: z(25), backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', padding: z(12), ...shadow(4, 8, 0.25) },
   curCard: { marginTop: z(16), marginHorizontal: z(24), height: z(40), borderRadius: z(20), backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(20), ...shadow(4, 8, 0.2) },
   hit: { position: 'absolute', right: z(13), width: z(64), height: z(64), borderRadius: z(32) },
+  mapBadge: { position: 'absolute', right: z(8), top: z(-12), backgroundColor: '#f35b5b', borderRadius: z(8), paddingHorizontal: z(6), paddingVertical: z(2) },
   kidCard: { marginTop: z(20), marginBottom: z(-64), marginHorizontal: z(24), height: z(86), borderRadius: z(20), backgroundColor: '#e3f4df', flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(24), ...shadow(4, 8, 0.2) },
   redeem: { position: 'absolute', right: z(18), bottom: z(8), backgroundColor: '#f7c8cf', borderRadius: z(20), paddingHorizontal: z(16), height: z(38), justifyContent: 'center' },
-  checkCard: { marginTop: z(12), marginBottom: z(-60), marginHorizontal: z(8), borderRadius: z(10), backgroundColor: C.white, padding: z(12), ...shadow(4, 8, 0.25) },
+  checkCard: { marginTop: z(12), marginBottom: 0, marginHorizontal: z(8), borderRadius: z(10), backgroundColor: C.white, padding: z(12), ...shadow(4, 8, 0.25) },
   remind: { borderWidth: 1, borderColor: C.green, borderRadius: z(10), paddingHorizontal: z(8), paddingVertical: z(2) },
   day: { width: z(44), height: z(62), borderRadius: z(6), backgroundColor: '#9fd59f', alignItems: 'center', justifyContent: 'space-between', paddingVertical: z(3) },
   dayPts: { backgroundColor: '#e53935', borderRadius: z(4), paddingHorizontal: z(2), overflow: 'hidden' },
-  claim: { alignSelf: 'center', marginTop: z(14), width: z(210), height: z(24), borderRadius: z(12), backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
+  claim: { alignSelf: 'center', marginTop: z(14), width: z(210), minHeight: z(40), borderRadius: z(20), backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
   tab: { borderWidth: 1, borderColor: '#2f6b2f', borderRadius: z(15), paddingHorizontal: z(8), height: z(28), justifyContent: 'center', backgroundColor: C.white },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: z(26), marginTop: z(16), rowGap: z(22) },
   gift: { width: z(170), borderRadius: z(10), backgroundColor: C.white, alignItems: 'center', padding: z(10), ...shadow(4, 8, 0.2) },

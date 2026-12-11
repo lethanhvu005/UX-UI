@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Dimensions, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Dimensions, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from '../primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C, z, shadow } from '../theme';
 import { Icon, Img, Press, Screen, Txt } from '../ui';
@@ -30,14 +30,16 @@ export function Home() {
       {/* Header */}
       <View style={st.header}>
         <Press label="Menu" onPress={() => setMenu(true)} style={{ padding: z(4) }}><Icon name="menu" size={26} /></Press>
-        <Press label="Thông báo" onPress={() => nav.go('notifications')} style={{ padding: z(4) }}>
+        <Press label="Thông báo" onPress={() => nav.go('notifications', { from: 'home' })} style={{ padding: z(4) }}>
           <Icon name="notifications-outline" size={26} />
-          <View style={st.badge} />
+          {(store.notifications?.length ?? 0) > 0 && <View style={st.badge} />}
         </Press>
       </View>
       <View style={st.info}>
-        <Img name="home_ellipse1" style={st.avatar} />
-        <Txt s={12} w="600" style={{ flex: 1, marginLeft: z(10) }}>Hi, {store.user.name}</Txt>
+        <Press label="Hồ sơ cá nhân" onPress={() => nav.reset('profile')} style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          <Img name={store.user.avatar || 'home_ellipse1'} style={st.avatar} />
+          <Txt s={12} w="600" style={{ flex: 1, marginLeft: z(10) }}>Hi, {store.user.name}</Txt>
+        </Press>
         <Press label="Điểm của bạn" onPress={() => nav.go('rewards')} style={st.point}>
           <Img name="home_ellipse2" style={{ width: z(20), height: z(20), borderRadius: z(10) }} />
           <Txt s={10} w="600" c={C.white}>{store.points} Point</Txt>
@@ -47,8 +49,8 @@ export function Home() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: z(12), paddingBottom: z(130), gap: z(28) }} showsVerticalScrollIndicator={false}>
         {/* Hero */}
         <View style={{ height: z(262), marginTop: z(6) }}>
-          <Txt s={32} w="700" style={{ width: z(250), lineHeight: z(38) }}>
-            <Txt s={32} w="700" c={C.green}>Phân loại</Txt> hôm nay, <Txt s={32} w="700" c={C.green}>Xanh mãi</Txt> ngày mai
+          <Txt s={30} w="700" style={{ width: z(174), lineHeight: z(34) }}>
+            <Txt s={30} w="700" c={C.green}>Phân loại</Txt> hôm nay, <Txt s={30} w="700" c={C.green}>Xanh mãi</Txt> ngày mai
           </Txt>
           <Txt s={13} c="rgba(0,0,0,0.7)" center style={{ width: z(160), marginTop: z(14) }}>Phân loại rác – thói quen của người văn minh</Txt>
           <View style={[st.dot, { left: z(24), top: z(190), width: z(22), height: z(22), backgroundColor: '#2f7a33' }]} />
@@ -56,16 +58,16 @@ export function Home() {
             <Txt s={12} w="700" c={C.white}>Bắt đầu hành trình</Txt>
           </Press>
           <View style={[st.dot, { left: z(140), top: z(212), width: z(14), height: z(14), backgroundColor: '#f7c948' }]} />
-          <Img name="home_rectangle736" style={[st.heroImg, { left: z(158), top: z(60), height: z(146) }]} />
+          <Img name="home_rectangle736" style={[st.heroImg, { left: z(180), top: z(60), height: z(146) }]} />
           <Img name="home_rectangle252" style={[st.heroImg, st.shadowImg, { left: z(280), top: z(4), height: z(116) }]} />
           <Img name="home_rectangle253" style={[st.heroImg, st.shadowImg, { left: z(281), top: z(136), height: z(116) }]} />
         </View>
 
-        {/* Rác cần phân loại */}
+        {/* Rác cần phân loại (205:3889 -> 205:8650 SoTayRac) */}
         <View>
           <View style={st.rowBetween}>
             <Txt s={15} w="800">Rác Cần Phân Loại</Txt>
-            <Press label="Tất cả" onPress={() => nav.go('handbookAll')}><Txt s={14} w="700" c="#57aa5b">Tất cả</Txt></Press>
+            <Press label="Tất cả" onPress={() => nav.go('handbook')}><Txt s={14} w="700" c="#57aa5b">Tất cả</Txt></Press>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(30), paddingTop: z(16), paddingRight: z(10) }}>
             {CATS.map(c => (
@@ -88,7 +90,7 @@ export function Home() {
               <Press label="Healing" onPress={() => nav.go('activity', { id: 'act3' })} style={{ width: bannerW, height: z(162), borderRadius: z(10), overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
                 <Img name={item} style={StyleSheet.absoluteFill} />
                 <Txt s={25} w="800" c={C.white} style={st.tshadow}>H e a l i n g</Txt>
-                <Txt s={17} w="700" c={C.white} style={[st.tshadow, { marginTop: z(12) }]}>Bảo vệ môi trường - Kiến tạo tương lại</Txt>
+                <Txt s={17} w="700" c={C.white} style={[st.tshadow, { marginTop: z(12) }]}>Bảo vệ môi trường - Kiến tạo tương lai</Txt>
               </Press>
             )} />
           <View style={{ flexDirection: 'row', gap: z(6), alignSelf: 'center', marginTop: z(10) }}>
@@ -100,7 +102,7 @@ export function Home() {
         <View>
           <View style={st.rowBetween}>
             <Txt s={20} w="700">Hoạt động nổi bật</Txt>
-            <Press label="Hoạt động yêu thích" onPress={() => nav.go('favorites')}><Txt s={14} w="700" c="#575757">Tất cả</Txt></Press>
+            <Press label="Tất cả hoạt động" onPress={() => nav.go('activities')}><Txt s={14} w="700" c="#575757">Tất cả</Txt></Press>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(16), paddingVertical: z(14), paddingRight: z(10) }}>
             {ACTIVITIES.map(a => <WorkCard key={a.id} a={a} />)}
@@ -116,7 +118,7 @@ export function Home() {
           </View>
           <View style={{ flex: 1, alignItems: 'center', paddingLeft: z(8) }}>
             <Txt s={20} w="700" c={C.green} style={{ letterSpacing: 4 }}>Healing</Txt>
-            <Txt s={10} w="600" center style={{ marginTop: z(6) }}>Khối lượng ước tính <Txt s={11} w="600" c="#4f81bc">rác thải</Txt> sinh hoạt đô thị <Txt s={11} w="600" c="#4f81bc">toàn cầu</Txt> hiện nay</Txt>
+            <Txt s={10} w="600" center style={{ marginTop: z(6) }}>Số liệu minh họa thiết kế · <Txt s={11} w="600" c="#4f81bc">rác thải</Txt> sinh hoạt đô thị <Txt s={11} w="600" c="#4f81bc">toàn cầu</Txt> hiện nay</Txt>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: z(8), justifyContent: 'center', marginTop: z(14), width: z(150) }}>
               {[['2.3B+', 'Tổng lượng rác toàn cầu'], ['19%+', 'Rác được tái chế'], ['300M+', 'Rác nhựa'], ['3.8B+', 'Dự báo 2050']].map(([v, l]) => (
                 <View key={v} style={st.stat}>
@@ -150,9 +152,9 @@ export function Home() {
         </View>
       </ScrollView>
 
-      {/* Nút RecycleBot */}
+      {/* Nút RecycleBot (đúng biểu tượng 3D màu xanh từ Figma 205:3852) */}
       <Press label="Trò chuyện với RecycleBot" onPress={() => nav.go('chatbot')} style={st.fab}>
-        <Icon name="recycle" mc size={30} color={C.green} />
+        <Img name="ic_recycle" style={{ width: z(32), height: z(32) }} mode="contain" />
       </Press>
       <SideMenu visible={menu} onClose={() => setMenu(false)} />
     </Screen>
@@ -190,24 +192,24 @@ export function WorkCard({ a, w = 156 }) {
   );
 }
 
-// Menu trượt (205:3691): Tin tức, Bài đăng, Thống kê, Sổ tay.
+// Menu trượt (205:3691): Tin tức -> 205:19012, Bài Đăng -> 205:10435, Thống kê -> 205:5854, Sổ Tay -> 205:8650.
 function SideMenu({ visible, onClose }) {
   const nav = useNav();
   const store = useStore();
-  const items = [['Tin tức', 'news'], ['Bài Đăng', 'community'], ['Thống kê', 'stats'], ['Sổ Tay', 'handbook']];
+  const items = [['Tin tức', 'news'], ['Bài viết đã lưu', 'savedArticles'], ['Cộng đồng', 'community'], ['Tạo bài viết', 'createPost'], ['Hoạt động', 'activities'], ['Thống kê', 'stats'], ['Sổ tay rác', 'handbook'], ['Trò chơi', 'games'], ['Cài đặt', 'settings']];
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable accessibilityLabel="Đóng menu" style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.15)' }} onPress={onClose}>
         <SafeAreaView>
           <Pressable style={st.menu}>
             <View style={st.menuBlob} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(13), marginBottom: z(14) }}>
-              <Img name="avatar_healing" style={{ width: z(40), height: z(40), borderRadius: z(20) }} />
-              <Txt s={12} w="600">Hi, {store.user.name}</Txt>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(12), marginBottom: z(12) }}>
+              <Img name={store.user.avatar || 'avatar_healing'} style={{ width: z(44), height: z(44), borderRadius: z(22) }} />
+              <Txt s={13} w="700">Hi, {store.user.name}</Txt>
             </View>
             {items.map(([label, to]) => (
               <Press key={to} label={label} onPress={() => { onClose(); nav.go(to); }} style={st.menuItem}>
-                <Txt s={12} w="600">{label}</Txt>
+                <Txt s={13} w="600">{label}</Txt>
               </Press>
             ))}
           </Pressable>
@@ -238,7 +240,7 @@ const st = StyleSheet.create({
   stat: { width: z(66), height: z(46), borderRadius: z(5), backgroundColor: 'rgba(165,214,167,0.77)', alignItems: 'center', justifyContent: 'center', padding: z(3) },
   member: { position: 'absolute', width: z(70), height: z(46), borderRadius: z(5), backgroundColor: C.greenPale, alignItems: 'center', justifyContent: 'center', gap: z(2) },
   fab: { position: 'absolute', right: z(25), bottom: z(130), width: z(50), height: z(50), borderRadius: z(25), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...shadow(4, 10, 0.3) },
-  menu: { marginLeft: z(16), marginTop: z(40), width: z(183), borderRadius: z(15), backgroundColor: C.white, padding: z(14), overflow: 'hidden', ...shadow(4, 10, 0.25) },
-  menuBlob: { position: 'absolute', left: z(-97), top: z(-141), width: z(273), height: z(273), borderRadius: z(137), backgroundColor: 'rgba(88,176,92,0.12)' },
-  menuItem: { height: z(25), borderRadius: z(10), backgroundColor: '#f3f3f3', justifyContent: 'center', paddingHorizontal: z(9), marginTop: z(10) },
+  menu: { marginLeft: z(16), marginTop: z(40), width: z(190), borderRadius: z(18), backgroundColor: '#f8fcf7', padding: z(14), overflow: 'hidden', ...shadow(4, 10, 0.25) },
+  menuBlob: { position: 'absolute', left: z(-97), top: z(-141), width: z(273), height: z(273), borderRadius: z(137), backgroundColor: 'rgba(88,176,92,0.16)' },
+  menuItem: { height: z(32), borderRadius: z(12), backgroundColor: '#ecefed', justifyContent: 'center', paddingHorizontal: z(12), marginTop: z(10) },
 });

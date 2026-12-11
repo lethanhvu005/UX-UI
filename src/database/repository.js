@@ -1,6 +1,6 @@
 import { groups as seedGroups } from '../groups.js';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 async function seedCategories(tx) {
   await tx.execAsync('DELETE FROM category_notes; DELETE FROM materials; DELETE FROM categories;');
@@ -48,6 +48,7 @@ export async function initializeDatabase(db) {
       await tx.execAsync('CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
       await seedCategories(tx);
     }
+    if (version === 2) await seedCategories(tx); // Update educational catalog; keep accounts, state and commitments.
     await tx.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });
 }

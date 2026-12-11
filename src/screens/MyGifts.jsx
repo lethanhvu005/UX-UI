@@ -1,0 +1,15 @@
+import React, { useState } from 'react';
+import { Share, StyleSheet, View } from '../primitives';
+import { useNav, useStore } from '../nav';
+import { Btn, GreenHeader, Icon, Img, Overlay, Press, Screen, Scroll, Txt } from '../ui';
+import { C, z } from '../theme';
+export function MyGifts() {
+  const store=useStore(),nav=useNav(); const [selected,setSelected]=useState(null); const [issue,setIssue]=useState('');
+  const gifts=store.redemptions??[];
+  const share=async()=>{try{await Share.share({message:`Phiếu minh họa GreenSteps\n${selected.name}\nMã: ${selected.code}\nĐã đổi ${selected.cost} điểm. Phiếu dùng trong bản trải nghiệm, không có giá trị mua hàng.`});}catch{setIssue('Chưa mở được bảng chia sẻ.');}};
+  return <Screen active="rewards" topBg={C.green} light><GreenHeader title="Quà của tôi"/><Scroll contentStyle={{padding:z(22)}}>
+    <Txt s={13} c="#657969" style={{marginBottom:z(20)}}>Các phiếu đổi điểm được lưu trên thiết bị. Quà và voucher trong bản trải nghiệm chưa áp dụng tại cửa hàng.</Txt>
+    {!gifts.length ? <View style={st.empty}><Icon name="gift-outline" size={64} color={C.green}/><Txt s={20} w="700" center style={{marginTop:z(18)}}>Chưa có phần quà nào</Txt><Txt s={14} center c="#738477" style={{marginVertical:z(16)}}>Tích điểm từ điểm danh, phân loại rác và trò chơi.</Txt><Btn title="Khám phá phần thưởng" onPress={()=>nav.go('gifts')}/></View> : gifts.map(g=><Press key={g.id} label={`Xem phiếu ${g.name}`} onPress={()=>{setIssue('');setSelected(g);}} style={st.card}><Img name={g.img} style={{width:z(85),height:z(85),borderRadius:z(15)}}/><View style={{flex:1,marginLeft:z(16)}}><Txt s={16} w="700">{g.name}</Txt><Txt s={13} c={C.greenDeep} style={{marginTop:z(6)}}>{g.cost} điểm · Đã lưu</Txt><Txt s={11} c="#7a8a7a" style={{marginTop:z(8)}}>{new Date(g.createdAt).toLocaleDateString('vi-VN')}</Txt></View><Icon name="chevron-forward" size={20}/></Press>)}
+  </Scroll><Overlay visible={!!selected} onClose={()=>setSelected(null)}>{selected&&<View style={st.receipt}><Img name={selected.img} style={{width:z(150),height:z(130),borderRadius:z(15),alignSelf:'center'}}/><Txt s={21} w="700" center style={{marginTop:z(18)}}>{selected.name}</Txt><Txt s={16} w="700" selectable center c={C.greenDeep} style={{padding:z(16),backgroundColor:'#e6f3e3',borderRadius:z(14),marginVertical:z(18)}}>{selected.code}</Txt><Txt s={13} center>Phiếu minh họa · {selected.cost} điểm</Txt>{!!issue&&<Txt s={13} c={C.red} center>{issue}</Txt>}<Btn title="Chia sẻ phiếu" onPress={share} style={{marginTop:z(18)}}/><Btn title="Đóng" onPress={()=>setSelected(null)} bg="#edf8e8" color={C.greenDeep} style={{marginTop:z(8)}}/></View>}</Overlay></Screen>;
+}
+const st=StyleSheet.create({card:{padding:z(14),borderRadius:z(20),backgroundColor:'white',borderWidth:1,borderColor:'#deebdc',marginBottom:z(15),flexDirection:'row',alignItems:'center'},empty:{alignItems:'center',paddingVertical:z(50)},receipt:{backgroundColor:'white',borderRadius:z(24),padding:z(24),width:'100%',maxWidth:380}});

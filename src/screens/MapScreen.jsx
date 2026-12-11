@@ -1,242 +1,281 @@
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { C, z, shadow } from '../theme';
-import { Icon, Img, Press, Screen, Txt } from '../ui';
-import { useNav } from '../nav';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, TextInput, View, useWindowDimensions } from '../primitives';
+import * as Location from 'expo-location';
+import { C, z } from '../theme';
+import { Btn, Icon, Overlay, Press, Screen, Txt } from '../ui';
+import { useNav, useStore } from '../nav';
+import { RecyclingMap } from '../components/RecyclingMap';
+import { BinIcon } from '../components/BinIcon';
+import { BinChoice, BinFilters, BinLegend, BinObservationEditor, ObservationBadge, materialSummary } from '../components/BinExplorerTools';
+import { BIN_KINDS, BIN_MATERIALS, filterBinPlaces, getPlaceKind, getPlaceMaterialIds } from '../services/binCatalog';
+import { DEFAULT_VIEW, fitCoordinates } from '../services/mapMath';
+import { discoverRecycling, durationLabel, fetchDrivingRoute, routeDistanceLabel, searchMapAddress } from '../services/mapNetwork';
+import { distanceLabel, distanceMeters, mapsDirectionsUrl, mapsSearchUrl, PLACE_CATEGORIES, SAMPLE_PLACES, TRAVEL_MODES, validCoordinates, validatePlace } from '../services/places';
 
-// Bản đồ điểm thu gom (205:21549 → 21633 → 21840 → 21912 → 21697, chi tiết 205:21747).
-const STEPS = [
-  ['arrow-up', 'Đi về phía hướng Tây', '90 m'],
-  ['arrow-redo-outline', 'Rẽ phải', '160 m'],
-  ['arrow-undo-outline', 'Rẽ trái', '80 m'],
-  ['arrow-redo-outline', 'Rẽ phải về hướng Trần Đại Nghĩa/Đ. Trần Hưng Đạo/ĐT607', '130 m', 'Đi qua Tuyết Nhung ở phía bên phải'],
-  ['arrow-redo-outline', 'Rẽ phải vào Trần Đại Nghĩa/Đ. Trần Đại', '240 m'],
-];
-
+const sourceLabel = place => place.source === 'osm' ? 'OpenStreetMap' : place.sample ? 'Mẫu thiết kế đã lưu' : 'Địa điểm của bạn';
+const unique = values => [...new Map(values.filter(Boolean).map(value=>[value.id,value])).values()];
 export function MapScreen() {
-  const nav = useNav();
-  const [step, setStep] = useState(nav.route.params.step ?? 'explore');
-  const [q, setQ] = useState('');
-  const back = () => {
-    const prev = { nearby: 'explore', route: 'nearby', steps: 'route', drive: 'route', place: 'nearby' }[step];
-    if (prev) setStep(prev); else nav.back();
+  const nav=useNav(), store=useStore(), preferences=store.mapPreferences??{};
+  const {height}=useWindowDimensions();
+  const compactMap=height<740;
+  const [viewport,setViewport]=useState(validCoordinates(preferences.viewport)?preferences.viewport:DEFAULT_VIEW);
+  const [mode,setMode]=useState('map');
+  const [query,setQuery]=useState('');
+  const [searchMode,setSearchMode]=useState('bins');
+  const [category,setCategory]=useState(nav.route.params?.category??'all');
+  const [kind,setKind]=useState('all');
+  const [material,setMaterial]=useState('all');
+  const [maxDistance,setMaxDistance]=useState(null);
+  const [sort,setSort]=useState('distance');
+  const [observedStatus,setObservedStatus]=useState('all');
+  const [savedOnly,setSavedOnly]=useState(false);
+  const [discovery,setDiscovery]=useState(preferences.discovery??null);
+  const [radius,setRadius]=useState(3000);
+  const [loading,setLoading]=useState(false);
+  const [addresses,setAddresses]=useState([]);
+  const [searching,setSearching]=useState(false);
+  const [selected,setSelected]=useState(null);
+  const [clusterPickerOpen,setClusterPickerOpen]=useState(false);
+  const [origin,setOrigin]=useState(null);
+  const [originSource,setOriginSource]=useState(null);
+  const [locating,setLocating]=useState(false);
+  const [blocked,setBlocked]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [modal,setModal]=useState(null);
+  const [editing,setEditing]=useState(null);
+  const [route,setRoute]=useState(null);
+  const [routing,setRouting]=useState(false);
+  const [expanded,setExpanded]=useState(false);
+  const mounted=useRef(true), active=useRef({discover:null,search:null,route:null}), locatingRef=useRef(false), opening=useRef(false), nearbyRequest=useRef(0), draftPlace=useRef(null);
+  const savedIds=preferences.savedPlaceIds??[];
+  const travelMode=TRAVEL_MODES.some(m=>m.id===preferences.mode)?preferences.mode:'driving';
+  const legacy=SAMPLE_PLACES.filter(p=>savedIds.includes(p.id)||(preferences.stops??[]).includes(p.id));
+  const allPlaces=unique([...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy]);
+  const observations=store.binObservations??{};
+  const distanceBasis=origin?(originSource==='gps'?'Vị trí của bạn':'Điểm xuất phát'):'Tâm bản đồ';
+  const selectedPlace=allPlaces.find(p=>p.id===selected?.id)??selected;
+  const stops=(preferences.stops??[]).map(id=>allPlaces.find(p=>p.id===id)).filter(p=>p&&p.id!==selectedPlace?.id).slice(0,3);
+  const places=filterBinPlaces(category==='all'?allPlaces:allPlaces.filter(place=>place.categories?.includes(category)),{query:searchMode==='bins'?query:'',kind,material,savedOnly,savedIds,origin:origin??viewport,maxDistance,sort,observations,observedStatus});
+  const filteredSelected=places.find(place=>place.id===selectedPlace?.id);
+  const activeFilterCount=[kind!=='all',material!=='all',maxDistance!==null,sort!=='distance',observedStatus!=='all',category!=='all',savedOnly].filter(Boolean).length;
+  const changeQuery=value=>{active.current.search?.abort();setSearching(false);setQuery(value);setAddresses([]);setSelected(null);};
+  const clearFilters=()=>{setKind('all');setMaterial('all');setMaxDistance(null);setSort('distance');setObservedStatus('all');setCategory('all');setSavedOnly(false);changeQuery('');};
+  const applyFilters=next=>{setKind(next.kind);setMaterial(next.material);setMaxDistance(next.maxDistance);setSort(next.sort);setObservedStatus(next.observedStatus);setCategory(next.category);setSavedOnly(next.savedOnly);setSelected(null);setModal(null);};
+  const updatePreferences=patch=>store.update(s=>({mapPreferences:{...(s.mapPreferences??{}),...patch}}));
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;Object.values(active.current).forEach(c=>c?.abort());};},[]);
+  const cancelRoute=()=>{active.current.route?.abort();setRouting(false);setRoute(null);};
+  const back=()=>{
+    nearbyRequest.current+=1;
+    if(modal){setModal(null);return;}
+    if(mode==='detail'||mode==='route'){cancelRoute();setMode('map');setExpanded(false);return;}
+    if(addresses.length){setAddresses([]);return;}
+    nav.back();
   };
-  return (
-    <Screen bg="#eef1f4" topBg="#eef1f4" active="map">
-      {step === 'explore' && (
-        <MapImage name="map_explore" h={813}>
-          <TopBar onBack={back} />
-          <View style={[st.searchBox, { top: z(63) }]}>
-            <TextInput value={q} onChangeText={setQ} onSubmitEditing={() => setStep('nearby')} placeholder="Tìm kiếm địa điểm phân loại rác" placeholderTextColor="#c9c9c9" style={{ flex: 1, fontSize: z(15) }} />
-            <Press label="Tìm" onPress={() => setStep('nearby')}><Icon name="mic-outline" size={22} color="#c9c9c9" /></Press>
-          </View>
-          <Press label="Thùng rác gần bạn" onPress={() => setStep('nearby')} style={[st.hit, { left: z(300), top: z(230), width: z(80), height: z(80) }]} />
-        </MapImage>
-      )}
-      {step === 'nearby' && (
-        <View style={{ flex: 1 }}>
-          <MapImage name="map_nearby" h={560}>
-            <TopBar onBack={back} />
-            <Press label="Tìm kiếm" onPress={() => setStep('explore')} style={[st.searchBox, { top: z(63) }]}>
-              <Txt s={15} style={{ flex: 1 }}>Công viên gần nhất</Txt><Icon name="mic-outline" size={22} color="#c9c9c9" />
-            </Press>
-          </MapImage>
-          <View style={{ position: 'absolute', left: 0, right: 0, bottom: z(92) }}>
-            <Txt s={17} w="700" c={C.green} style={{ marginLeft: z(20), marginBottom: z(8) }}>Gần bạn</Txt>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(16), paddingHorizontal: z(28), paddingBottom: z(16) }}>
-              {[0, 1, 2].map(i => (
-                <Press key={i} label="Thùng rác cộng đồng" onPress={() => setStep('place')} style={st.binCard}>
-                  <View style={{ flexDirection: 'row' }}>
-                    <Img name="map_bin" style={{ width: z(82), height: z(72) }} mode="contain" />
-                    <View style={{ flex: 1, marginLeft: z(6) }}>
-                      <Txt s={10} w="700">Thùng rác cộng đồng- Công Viên {String.fromCharCode(65 + i)}</Txt>
-                      <Txt s={10} c={C.green} style={{ marginTop: z(12) }}>Còn chỗ</Txt>
-                    </View>
-                  </View>
-                  <Txt s={10} style={{ marginTop: z(8) }}>460 Trần Đại Nghĩa,Ngũ Hành Sơn,TP. Đà Nẵng</Txt>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: z(8) }}>
-                    <Txt s={9} c="#b0b0b0">{200 + i * 150}m  -  {5 + i * 3} phút đi bộ</Txt>
-                    <Press label="Chỉ đường" onPress={() => setStep('route')} style={st.smallBtn}><Txt s={8} c={C.white}>Chỉ đường</Txt></Press>
-                  </View>
-                </Press>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-      )}
-      {(step === 'route' || step === 'steps') && (
-        <View style={{ flex: 1 }}>
-          <MapImage name="map_route" h={668}>
-            <View style={st.routeCard}>
-              <View style={st.routeRow}><View style={st.blueDot} /><Txt s={15} style={{ flex: 1 }}>Vị trí hiện tại của bạn</Txt><Icon name="ellipsis-vertical" size={18} color="#999" /></View>
-              <View style={{ height: 1, backgroundColor: '#eee', marginLeft: z(36) }} />
-              <View style={st.routeRow}><Icon name="location" size={20} color={C.red} /><Txt s={15} style={{ flex: 1 }}>Công viên cộng đồng A</Txt><Icon name="swap-vertical" size={20} /></View>
-            </View>
-          </MapImage>
-          <DriveSheet expanded={step === 'steps'} onToggle={() => setStep(step === 'steps' ? 'route' : 'steps')} onClose={back} onStart={() => setStep('drive')} />
-        </View>
-      )}
-      {step === 'drive' && (
-        <View style={{ flex: 1 }}>
-        <MapImage name="map_nav" h={713}>
-          <View style={st.instruction}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(18) }}>
-              <Icon name="arrow-forward" size={22} />
-              <Txt s={15} w="700">Rẻ phải vào đường Lê Duẩn</Txt>
-            </View>
-            <Txt s={13} style={{ marginLeft: z(40), marginTop: z(16) }}>100m - 1 phút</Txt>
-          </View>
-          <View style={st.then}><Txt s={15} w="700">Sau đó</Txt><Icon name="arrow-up" size={20} /></View>
-          <Press label="Âm thanh" style={st.sound}><Icon name="volume-high" size={20} color={C.white} /></Press>
-        </MapImage>
-          <View style={st.driveBottom}>
-            <Press label="Kết thúc" onPress={() => setStep('route')} style={st.greyCircle}><Icon name="close" size={28} /></Press>
-            <View style={{ alignItems: 'center' }}>
-              <View style={{ width: z(48), height: z(4), backgroundColor: C.black, borderRadius: 2, marginBottom: z(8) }} />
-              <Txt s={22} w="700">5 phút</Txt>
-              <Txt s={13} c="#ccc">2 km     11:00</Txt>
-            </View>
-            <Press label="Lộ trình khác" onPress={() => setStep('steps')} style={st.greyCircle}><Icon name="git-compare-outline" size={24} /></Press>
-          </View>
-        </View>
-      )}
-      {step === 'place' && <PlaceDetail onBack={back} onRoute={() => setStep('route')} />}
-    </Screen>
-  );
-}
-
-function MapImage({ name, h, children }) {
-  return (
-    <View style={{ width: '100%', height: z(h) }}>
-      <Img name={name} style={StyleSheet.absoluteFill} />
-      {children}
+  useEffect(()=>{const sub=BackHandler.addEventListener('hardwareBackPress',()=>{if(modal||mode==='detail'||mode==='route'||addresses.length){back();return true;}return false;});return()=>sub.remove();},[modal,mode,addresses.length]);
+  const moveCamera=next=>{nearbyRequest.current+=1;setViewport(next);};
+  const saveCamera=next=>{nearbyRequest.current+=1;setViewport(next);updatePreferences({viewport:next});};
+  const locate=async()=>{
+    if(locatingRef.current)return null;
+    locatingRef.current=true;setLocating(true);setError('');let timeout;
+    try{
+      const permission=await Location.requestForegroundPermissionsAsync();
+      if(!permission.granted){setBlocked(!permission.canAskAgain);throw new Error('Chưa được cấp quyền vị trí. Bạn có thể chọn điểm xuất phát trên bản đồ.');}
+      if(!await Location.hasServicesEnabledAsync())throw new Error('Hãy bật Dịch vụ định vị trên thiết bị.');
+      const position=await Promise.race([Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Chưa lấy được vị trí. Hãy thử lại hoặc chọn trên bản đồ.')),15000);})]);
+      const next={latitude:position.coords.latitude,longitude:position.coords.longitude};
+      if(mounted.current)setBlocked(false);
+      return next;
+    }catch(cause){if(mounted.current)setError(cause.message||'Không lấy được vị trí.');return null;}
+    finally{clearTimeout(timeout);locatingRef.current=false;if(mounted.current)setLocating(false);}
+  };
+  const discover=async position=>{
+    active.current.discover?.abort();const controller=new AbortController();active.current.discover=controller;
+    setLoading(true);setError('');setNotice('');const point=validCoordinates(position)?position:viewport;const center={latitude:point.latitude,longitude:point.longitude};
+    try{
+      const result=await discoverRecycling(center,radius,{signal:controller.signal});
+      if(!mounted.current||controller.signal.aborted)return;
+      setDiscovery(result);setAddresses([]);updatePreferences({discovery:result});
+      setNotice(result.places.length?`Đã tải ${result.places.length} thùng rác / điểm thu gom${result.partial?' · dữ liệu một phần':''}. Bộ lọc của bạn vẫn được giữ.`:'OpenStreetMap chưa ghi nhận thùng rác trong khu vực này. Thử vùng khác, bán kính 5 km hoặc thêm địa điểm bạn biết.');
+    }catch(cause){if(mounted.current&&cause.name!=='AbortError')setError(cause.message);}
+    finally{if(mounted.current&&active.current.discover===controller)setLoading(false);}
+  };
+  const findNearby=async()=>{const request=++nearbyRequest.current;const coords=await locate();if(coords&&mounted.current&&request===nearbyRequest.current){setOrigin(coords);setOriginSource('gps');setViewport({...coords,zoom:16});updatePreferences({viewport:{...coords,zoom:16}});cancelRoute();await discover(coords);}};
+  const searchAddress=async()=>{
+    if(searching)return;active.current.search?.abort();const controller=new AbortController();active.current.search=controller;
+    setSearching(true);setError('');
+    try{const results=await searchMapAddress(query,{signal:controller.signal});if(mounted.current&&!controller.signal.aborted){setAddresses(results);setNotice(results.length?'Chọn địa chỉ để di chuyển bản đồ.':'Không tìm thấy địa chỉ. Thử thêm tên tỉnh hoặc thành phố.');}}
+    catch(cause){if(mounted.current&&cause.name!=='AbortError')setError(cause.message);}
+    finally{if(mounted.current&&active.current.search===controller)setSearching(false);}
+  };
+  const openUrl=async url=>{if(opening.current)return;opening.current=true;try{await Linking.openURL(url);}catch{setError('Không mở được liên kết bản đồ. Hãy thử lại.');}finally{opening.current=false;}};
+  const submitSearch=()=>{if(searchMode==='address')searchAddress();else{setAddresses([]);setSelected(null);setNotice(`${places.length} địa điểm khớp tìm kiếm trong dữ liệu đã tải. Bạn có thể tìm thêm quanh bản đồ.`);}};
+  const searchExternal=()=>openUrl(mapsSearchUrl(query.trim()||'thùng rác điểm thu gom tái chế',viewport));
+  const choosePlace=(place,next='map')=>{nearbyRequest.current+=1;setSelected(place);setMode(next);setError('');cancelRoute();setExpanded(false);if(validCoordinates(place.coords))setViewport({...place.coords,zoom:16});};
+  const toggleSaved=place=>store.update(s=>{
+    const prefs=s.mapPreferences??{}, ids=prefs.savedPlaceIds??[], wasSaved=ids.includes(place.id);
+    return{mapPreferences:{...prefs,savedPlaceIds:wasSaved?ids.filter(id=>id!==place.id):[...ids,place.id],savedPlaces:wasSaved?(prefs.savedPlaces??[]).filter(p=>p.id!==place.id):unique([place,...(prefs.savedPlaces??[])])}};
+  });
+  const savePlace=async form=>{
+    if(!editing&&!draftPlace.current)draftPlace.current={id:`place-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,createdAt:new Date().toISOString()};
+    const item={...form,id:editing?.id??draftPlace.current.id,source:'custom',sample:false,createdAt:editing?.createdAt??draftPlace.current?.createdAt??new Date().toISOString()};
+    const result=await store.update(s=>{const existing=s.customPlaces??[];return{customPlaces:existing.some(p=>p.id===item.id)?existing.map(p=>p.id===item.id?item:p):[item,...existing],mapPreferences:{...(s.mapPreferences??{}),savedPlaces:(s.mapPreferences?.savedPlaces??[]).map(p=>p.id===item.id?item:p),stopPlaces:(s.mapPreferences?.stopPlaces??[]).map(p=>p.id===item.id?item:p)}};});
+    if(!result?.ok)return result?.message||'Chưa lưu được địa điểm. Hãy thử lại.';
+    if(mounted.current){setSelected(item);setViewport({...item.coords,zoom:16});setModal(null);setMode('detail');setEditing(null);setError('');setBlocked(false);setNotice('Đã lưu địa điểm trên thiết bị.');}
+    return null;
+  };
+  const deletePlace=async()=>{
+    const id=selectedPlace.id;const result=await store.update(s=>{const nextObservations={...(s.binObservations??{})};delete nextObservations[id];return{customPlaces:(s.customPlaces??[]).filter(p=>p.id!==id),placeNotes:{...(s.placeNotes??{}),[id]:[]},binObservations:nextObservations,mapPreferences:{...(s.mapPreferences??{}),savedPlaces:(s.mapPreferences?.savedPlaces??[]).filter(p=>p.id!==id),savedPlaceIds:(s.mapPreferences?.savedPlaceIds??[]).filter(value=>value!==id),stops:(s.mapPreferences?.stops??[]).filter(value=>value!==id),stopPlaces:(s.mapPreferences?.stopPlaces??[]).filter(p=>p.id!==id)}};});
+    if(!result?.ok){setError(result?.message||'Chưa xóa được địa điểm.');return;}setSelected(null);setModal(null);setMode('map');
+  };
+  const saveObservation=async(place,observation)=>{const result=await store.update(s=>{const next={...(s.binObservations??{})};if(observation)next[place.id]=observation;else delete next[place.id];return{binObservations:next};});return result?.ok?null:result?.message||'Chưa lưu được ghi nhận. Hãy thử lại.';};
+  const drawRoute=async()=>{
+    if(travelMode!=='driving'){setNotice('Chọn Ô tô để xem đường trong app. Đi bộ, xe đạp và xe buýt được tính trong Google Maps.');return;}
+    if((preferences.avoid??[]).length){setNotice('Các tùy chọn tránh đường được áp dụng khi mở Google Maps. Bỏ tùy chọn tránh đường để xem tuyến OSRM trong app.');return;}
+    if(!origin){setModal('origin');return;}
+    active.current.route?.abort();const controller=new AbortController();active.current.route=controller;setRouting(true);setRoute(null);setError('');
+    try{const result=await fetchDrivingRoute(origin,selectedPlace.coords,stops,{signal:controller.signal});if(mounted.current&&!controller.signal.aborted){setRoute(result);setViewport(fitCoordinates(result.coordinates,390,330));setNotice('Tuyến ô tô từ OSRM. Thời gian ước tính chưa tính giao thông trực tiếp.');}}
+    catch(cause){if(mounted.current&&cause.name!=='AbortError')setError(cause.message);}
+    finally{if(mounted.current&&active.current.route===controller)setRouting(false);}
+  };
+  const directions=()=>openUrl(mapsDirectionsUrl({place:selectedPlace,origin,mode:travelMode,stops,avoid:preferences.avoid??[]}));
+  const shareRoute=async()=>{try{await Share.share({title:`Lộ trình tới ${selectedPlace.name}`,message:`${selectedPlace.name}\n${selectedPlace.addr}\n${mapsDirectionsUrl({place:selectedPlace,mode:travelMode,stops,avoid:preferences.avoid??[]})}`});}catch{setError('Chưa chia sẻ được lộ trình.');}};
+  const toggleStop=id=>{const list=preferences.stops??[];const next=list.includes(id)?list.filter(p=>p!==id):[...stops.map(p=>p.id),id].slice(0,3);updatePreferences({stops:next,stopPlaces:next.map(value=>allPlaces.find(p=>p.id===value)).filter(Boolean)});cancelRoute();};
+  const newPlace=()=>{nearbyRequest.current+=1;draftPlace.current=null;setEditing(null);setModal('add');};
+  return <Screen active="map" bg="#f3f8f0" topBg="#f3f8f0">
+    <View style={st.header}>
+      <Press label="Quay lại" onPress={back} style={st.headerButton}><Icon name="chevron-back" size={23}/></Press>
+      <View style={{flex:1}}><Txt s={22} w="700">{mode==='route'?'Lộ trình xanh':mode==='detail'?'Chi tiết địa điểm':'Tìm thùng rác'}</Txt><Txt s={10} c="#6a7d65" style={compactMap?{display:'none'}:undefined}>{mode==='route'?'Chọn phương tiện và điểm xuất phát':'Bỏ rác đúng chỗ · Tìm nơi tiếp nhận phù hợp'}</Txt></View>
+      <Press label="Ký hiệu thùng rác trên bản đồ" onPress={()=>setModal('legend')} style={{padding:5}}><Icon name="information-circle-outline" size={22} color={C.greenDeep}/></Press>
+      <Press label="Thêm điểm thu gom" onPress={newPlace} style={st.addButton}><Icon name="add" size={24} color={C.greenDeep}/></Press>
     </View>
-  );
+    {(mode==='map'||mode==='list')&&<>
+      <View style={st.searchModes}><Txt s={11} c="#73876a">Tìm theo</Txt>{[['bins','Thùng rác'],['address','Địa chỉ']].map(([id,label])=><Press key={id} label={label} accessibilityState={{selected:searchMode===id}} onPress={()=>{active.current.search?.abort();setSearching(false);setSearchMode(id);setAddresses([]);setQuery('');setSelected(null);setNotice('');}} style={[st.searchMode,searchMode===id&&{backgroundColor:'#dcecd3'}]}><Txt s={11} w={searchMode===id?'700':'500'} c={C.greenDeep}>{label}</Txt></Press>)}</View>
+      <View style={st.searchBox}><Icon name="search-outline" size={20} color={C.greenDeep}/><TextInput value={query} onChangeText={changeQuery} onSubmitEditing={submitSearch} placeholder={searchMode==='bins'?'Ví dụ: chai nhựa, pin, tên đường…':'Nhập đường, phường hoặc thành phố…'} accessibilityLabel="Tìm thùng rác, vật liệu hoặc địa chỉ" returnKeyType="search" style={st.searchInput}/>{!!query&&<Press label="Xóa tìm kiếm" onPress={()=>changeQuery('')} style={{padding:5}}><Icon name="close" size={18}/></Press>}<Press label={searchMode==='address'?'Tìm địa chỉ trên bản đồ':'Tìm thùng rác theo từ khóa'} onPress={submitSearch} disabled={searching||(searchMode==='address'?query.trim().length<3:!query.trim())} style={st.searchGo}>{searching?<ActivityIndicator size="small" color="#fff"/>:<Icon name="arrow-forward" size={18} color="#fff"/>}</Press></View>
+      <ScrollView horizontal style={{height:46,flexGrow:0,flexShrink:0}} showsHorizontalScrollIndicator={false} contentContainerStyle={st.filters}>
+        <BinChoice label="Mọi vật liệu" active={material==='all'&&category==='all'} onPress={()=>{setMaterial('all');setCategory('all');setSelected(null);}}/>
+        {BIN_MATERIALS.map(item=><BinChoice key={item.id} {...item} active={material===item.id} onPress={()=>{setMaterial(material===item.id?'all':item.id);setCategory('all');setSelected(null);}} accessibilityLabel={`Lọc vật liệu ${item.label}`}/>)}
+        <BinChoice label="Đã lưu" icon="heart-outline" active={savedOnly} onPress={()=>{setSavedOnly(v=>!v);setSelected(null);}} accessibilityLabel="Chỉ địa điểm đã lưu"/>
+      </ScrollView>
+      {addresses.length>0&&<ScrollView style={st.addressPanel} keyboardShouldPersistTaps="handled"><Txt s={11} c="#69805e" style={{padding:8}}>Kết quả địa chỉ · Photon / OpenStreetMap</Txt>{addresses.map(item=><Press key={item.id} label={`Đến ${item.name}`} onPress={()=>{nearbyRequest.current+=1;setViewport({...item.coords,zoom:15});setSelected(null);setMode('map');setAddresses([]);setQuery('');setSearchMode('bins');setNotice('Đã đến khu vực. Bấm Tìm quanh đây để tìm thùng rác.');}} style={st.addressRow}><Icon name="location-outline" size={19} color={C.green}/><View style={{flex:1}}><Txt s={13} w="600">{item.name}</Txt><Txt s={10} c="#7a8971" numberOfLines={2}>{item.addr}</Txt></View></Press>)}</ScrollView>}
+      <View style={st.toolbar}>
+        <View style={{flexDirection:'row',gap:5}}><Chip label="Bản đồ" active={mode==='map'} onPress={()=>setMode('map')}/><Chip label="Danh sách" active={mode==='list'} onPress={()=>setMode('list')}/></View>
+        <Press label="Bộ lọc thùng rác" onPress={()=>setModal('filters')} style={[st.filterButton,activeFilterCount>0&&{backgroundColor:'#d6eacb'}]}><Icon name="options-outline" size={20} color={C.greenDeep}/>{activeFilterCount>0&&<Txt s={10} w="700" c={C.greenDeep}>{activeFilterCount}</Txt>}</Press>
+        <Press label="Quanh tôi" onPress={findNearby} disabled={locating||loading} style={st.locate}>{locating?<ActivityIndicator size="small" color={C.green}/>:<Icon name="locate" size={20} color={C.greenDeep}/>}<Txt s={11} w="600" c={C.greenDeep}>Quanh tôi</Txt></Press>
+      </View>
+      <View style={st.resultsLine}><Txt s={10} c="#6e8064" style={{flex:1}} accessibilityLiveRegion="polite">{places.length} điểm · {distanceBasis} · đường chim bay{category!=='all'?` · ${PLACE_CATEGORIES.find(row=>row[0]===category)?.[1]??category}`:''}</Txt>{(activeFilterCount>0||(searchMode==='bins'&&!!query))&&<Press label="Xóa bộ lọc" onPress={clearFilters} style={{paddingVertical:4}}><Txt s={10} w="700" c={C.greenDeep}>Xóa lọc</Txt></Press>}</View>
+      {mode==='map'&&<View style={{flex:1,minHeight:compactMap?150:210}}><RecyclingMap viewport={viewport} onViewportChange={saveCamera} markers={places} selectedId={filteredSelected?.id} onSelect={p=>choosePlace(p)} origin={origin} observations={observations} onClusterPickerChange={setClusterPickerOpen} style={{flex:1,minHeight:150}}/>{!clusterPickerOpen&&<View style={st.discoveryDock}><Press label="Đổi bán kính tìm kiếm" onPress={()=>setRadius(r=>r===3000?5000:r===5000?1000:3000)} style={st.radius}><Txt s={11} w="700" c={C.greenDeep}>{radius/1000} km</Txt></Press><Press label="Tìm thùng rác quanh khu vực này" disabled={loading} onPress={discover} style={st.discoverButton}>{loading?<ActivityIndicator size="small" color="#fff"/>:<Icon name="refresh" size={17} color="#fff"/>}<Txt s={12} w="700" c="#fff">{loading?'Đang tìm…':'Tìm quanh đây'}</Txt></Press></View>}</View>}
+      {mode==='list'?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:14,paddingBottom:115,gap:10}}>
+        <View style={st.listTitle}><Txt s={16} w="700">{savedOnly?'Địa điểm đã lưu':'Thùng rác và điểm thu gom'}</Txt><Txt s={11} c="#74856b">{places.length} điểm</Txt></View>
+        {places.map(p=><PlaceCard key={p.id} place={p} distanceBasis={distanceBasis} saved={savedIds.includes(p.id)} onSaved={()=>toggleSaved(p)} onDetail={()=>choosePlace(p,'detail')} onRoute={()=>choosePlace(p,'route')}/>)}
+        {places.length===0&&<EmptyPlaces searched={!!discovery} filtered={activeFilterCount>0||!!query} onReset={clearFilters} onSearch={discover} loading={loading} onAdd={newPlace} onExternal={searchExternal}/>}
+        <Txt s={10} c="#708367" center>Dữ liệu cộng đồng có thể chưa đầy đủ. Xem nhãn tiếp nhận tại địa điểm.</Txt>
+      </ScrollView>:<View style={st.bottomCards}>
+        {filteredSelected?<View style={{paddingHorizontal:14}}><PlaceCard place={filteredSelected} distanceBasis={distanceBasis} compact saved={savedIds.includes(filteredSelected.id)} onSaved={()=>toggleSaved(filteredSelected)} onDetail={()=>setMode('detail')} onRoute={()=>{cancelRoute();setMode('route');}}/></View>:places.length>0?<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:10,paddingHorizontal:14}}>{places.slice(0,30).map(p=><View key={p.id} style={{width:292}}><PlaceCard place={p} distanceBasis={distanceBasis} compact saved={savedIds.includes(p.id)} onSaved={()=>toggleSaved(p)} onDetail={()=>choosePlace(p,'detail')} onRoute={()=>choosePlace(p,'route')}/></View>)}</ScrollView>:<View style={{paddingHorizontal:18,paddingVertical:8}}><Txt s={14} w="700">{discovery?'Chưa có địa điểm khớp bộ lọc':'Tìm nơi bỏ rác đúng chỗ'}</Txt><Txt s={11} c="#6f8065" style={{marginTop:4,lineHeight:16}}>Bấm “Quanh tôi” để dùng GPS, hoặc kéo bản đồ rồi chọn “Tìm quanh đây”. Bạn cũng có thể thêm thùng rác mình biết.</Txt></View>}
+      </View>}
+    </>}
+    {mode==='detail'&&selectedPlace&&<PlaceDetail key={selectedPlace.id} place={selectedPlace} observation={observations[selectedPlace.id]} onObservation={value=>saveObservation(selectedPlace,value)} saved={savedIds.includes(selectedPlace.id)} onSaved={()=>toggleSaved(selectedPlace)} onRoute={()=>{setMode('route');cancelRoute();}} onEdit={()=>{setEditing(selectedPlace);setModal('add');}} onDelete={()=>setModal('delete')} onSource={()=>openUrl(selectedPlace.sourceUrl||mapsSearchUrl(selectedPlace.addr))} distance={distanceMeters(origin??viewport,selectedPlace.coords)} distanceBasis={distanceBasis}/>}
+    {mode==='route'&&selectedPlace&&<>
+      {!expanded&&<View style={{flex:1,minHeight:230}}><RecyclingMap viewport={viewport} onViewportChange={moveCamera} markers={[...stops,selectedPlace]} selectedId={selectedPlace.id} origin={origin} route={route} observations={observations} style={{flex:1}}/></View>}
+      <View style={[st.routeSheet,expanded&&{flex:1}]}>
+        <View style={st.listTitle}><Txt s={16} w="700" style={{flex:1}} numberOfLines={1}>{selectedPlace.name}</Txt><Press label={expanded?'Thu gọn lộ trình':'Xem các bước chỉ đường'} onPress={()=>setExpanded(v=>!v)} style={{padding:6}}><Icon name={expanded?'chevron-down':'chevron-up'} size={21} color={C.greenDeep}/></Press></View>
+        <ScrollView contentContainerStyle={{paddingBottom:8}} style={expanded?{flex:1}:{maxHeight:z(180)}}>
+          <Press label="Chọn điểm xuất phát" onPress={()=>setModal('origin')} style={st.startRow}><Icon name="radio-button-on" size={17} color="#2d73d8"/><Txt s={12} style={{flex:1}}>{origin?`Xuất phát: ${origin.latitude.toFixed(4)}, ${origin.longitude.toFixed(4)}`:'Chọn điểm xuất phát trên bản đồ hoặc GPS'}</Txt><Icon name="create-outline" size={17} color={C.greenDeep}/></Press>
+          <View style={st.travelModes}>{TRAVEL_MODES.map(item=><Press key={item.id} label={item.label} onPress={()=>{updatePreferences({mode:item.id});cancelRoute();}} style={[st.travelButton,travelMode===item.id&&st.travelActive]}><Icon name={item.icon} size={20} color={C.greenDeep}/><Txt s={10} c={C.greenDeep}>{item.label}</Txt></Press>)}</View>
+          {route?<View style={st.routeResult}><Txt s={21} w="800" c={C.greenDeep}>{durationLabel(route.duration)} · {routeDistanceLabel(route.distance)}</Txt><Txt s={10} c="#75836c">Ô tô · OSRM · Ước tính, chưa tính tắc đường</Txt></View>:<Txt s={11} c="#7b876f" style={{marginTop:9,lineHeight:16}}>{travelMode==='driving'?'Bấm “Vẽ đường ô tô” để tải đường đi và thời gian thực tế từ OSRM.':'Phương tiện này được tính lộ trình trong Google Maps.'}</Txt>}
+          {expanded&&<>
+            <Txt s={14} w="700" style={{marginTop:16}}>Điểm dừng ({stops.length}/3)</Txt>{stops.map((p,i)=><View key={p.id} style={st.stopRow}><Txt s={12} w="700" c={C.green}>{i+1}</Txt><Txt s={12} style={{flex:1}}>{p.name}</Txt><Press label={`Bỏ điểm dừng ${p.name}`} onPress={()=>toggleStop(p.id)} style={{padding:7}}><Icon name="close-circle-outline" size={20}/></Press></View>)}<Btn title="Chọn điểm dừng" onPress={()=>setModal('stops')} bg="#e7f2df" color={C.greenDeep} s={12} h={35} style={{marginTop:8}}/>
+            {travelMode==='driving'&&<><Txt s={13} w="700" style={{marginTop:16}}>Tùy chọn khi mở Google Maps</Txt><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:7}}>{[['tolls','Tránh trạm thu phí'],['highways','Tránh cao tốc'],['ferries','Tránh phà']].map(([id,label])=><Chip key={id} label={label} active={(preferences.avoid??[]).includes(id)} onPress={()=>{updatePreferences({avoid:(preferences.avoid??[]).includes(id)?preferences.avoid.filter(v=>v!==id):[...(preferences.avoid??[]),id]});cancelRoute();}}/>)}</View></>}
+            {route?.steps?.length>0&&<><Txt s={15} w="700" style={{marginTop:18}}>Các bước đi</Txt>{route.steps.map((item,i)=><View key={i} style={st.stopRow}><Txt s={11} c={C.green} style={{width:22}}>{i+1}</Txt><Txt s={12} style={{flex:1,lineHeight:18}}>{item.text}</Txt><Txt s={10} c="#7d8b71">{routeDistanceLabel(item.distance||0)}</Txt></View>)}</>}
+          </>}
+        </ScrollView>
+        <View style={{flexDirection:'row',gap:8,marginTop:9}}>{travelMode==='driving'&&<Btn title={routing?'Đang vẽ…':'Vẽ đường ô tô'} onPress={drawRoute} disabled={routing} s={12} h={42} style={{flex:1}}/>}<Btn title="Mở Google Maps" onPress={directions} bg={travelMode==='driving'?'#e4f1dc':C.green} color={travelMode==='driving'?C.greenDeep:'#fff'} s={12} h={42} style={{flex:1}}/><Press label="Chia sẻ địa điểm và điểm dừng" onPress={shareRoute} style={st.shareButton}><Icon name="share-social-outline" size={20} color={C.greenDeep}/></Press></View>
+      </View>
+    </>}
+    {(error||notice)&&<View style={[st.banner,error?{backgroundColor:'#fff1dd',borderColor:'#ebd0a8'}:{}]}><View style={{flex:1}}><Txt s={11} c={error?'#7b4420':'#3e663c'} style={{lineHeight:16}}>{error||notice}</Txt>{error&&<Press label="Tìm điểm thu gom trên Google Maps" onPress={searchExternal} style={{paddingTop:7}}><Txt s={11} w="700" c={C.greenDeep}>Tìm trên Google Maps ↗</Txt></Press>}{blocked&&error&&<Press label="Mở cài đặt quyền vị trí" onPress={()=>Linking.openSettings().catch(()=>{})} style={{paddingTop:7}}><Txt s={11} w="700" c={C.greenDeep}>Mở cài đặt quyền vị trí</Txt></Press>}</View><Press label="Đóng thông báo bản đồ" onPress={()=>{setError('');setNotice('');}} style={{padding:6}}><Icon name="close" size={17}/></Press></View>}
+    <Overlay visible={modal==='filters'} onClose={()=>setModal(null)}>{modal==='filters'&&<BinFilters filters={{kind,material,maxDistance,sort,observedStatus,category,savedOnly}} distanceBasis={distanceBasis} searchRadius={radius} onClose={()=>setModal(null)} onApply={applyFilters}/>}</Overlay>
+    <Overlay visible={modal==='legend'} onClose={()=>setModal(null)}>{modal==='legend'&&<BinLegend onClose={()=>setModal(null)}/>}</Overlay>
+    <Overlay visible={modal==='add'} onClose={()=>setModal(null)}><AddPlaceForm key={modal==='add'?editing?.id??'new':'closed'} place={editing} viewport={viewport} onClose={()=>setModal(null)} onSave={savePlace} locate={locate} locating={locating}/></Overlay>
+    <Overlay visible={modal==='origin'} onClose={()=>setModal(null)}><PointPicker key={modal==='origin'?'open-origin':'closed-origin'} title="Điểm xuất phát" viewport={origin?{...origin,zoom:16}:viewport} onClose={()=>setModal(null)} onConfirm={position=>{nearbyRequest.current+=1;setOrigin(position);setOriginSource('picked');setViewport({...position,zoom:15});cancelRoute();setError('');setNotice('');setBlocked(false);setModal(null);}} locate={locate} locating={locating}/></Overlay>
+    <Overlay visible={modal==='stops'} onClose={()=>setModal(null)}><View style={st.modal}><ModalTitle title="Chọn tối đa 3 điểm dừng" onClose={()=>setModal(null)}/><ScrollView style={{maxHeight:340,marginTop:12}}>{allPlaces.filter(p=>p.id!==selectedPlace?.id).map(p=><Press key={p.id} label={`Điểm dừng ${p.name}`} onPress={()=>toggleStop(p.id)} disabled={!stops.some(s=>s.id===p.id)&&stops.length>=3} style={st.stopRow}><Icon name={stops.some(s=>s.id===p.id)?'checkbox':'square-outline'} size={22} color={C.green}/><View style={{flex:1}}><Txt s={13}>{p.name}</Txt><Txt s={10} c="#7a8a6e">{validCoordinates(p.coords)?p.addr:'Chưa có tọa độ, dùng trong Google Maps'}</Txt></View></Press>)}{allPlaces.filter(p=>p.id!==selectedPlace?.id).length===0&&<Txt s={13} center style={{padding:20}}>Tìm hoặc thêm địa điểm khác để dùng làm điểm dừng.</Txt>}</ScrollView><Btn title="Xong" onPress={()=>setModal(null)} style={{marginTop:16}}/></View></Overlay>
+    <Overlay visible={modal==='delete'} onClose={()=>setModal(null)}><View style={st.modal}><ModalTitle title="Xóa địa điểm?" onClose={()=>setModal(null)}/><Txt s={14} style={{marginVertical:18}}>Xóa “{selectedPlace?.name}” và ghi chú của địa điểm này khỏi thiết bị?</Txt><Btn title="Xóa địa điểm" bg="#c54439" onPress={deletePlace}/><Btn title="Giữ lại" bg="#e7f2df" color={C.greenDeep} onPress={()=>setModal(null)} style={{marginTop:8}}/></View></Overlay>
+  </Screen>;
 }
 
-function TopBar({ onBack }) {
-  // Tiêu đề "Khám phá" và ảnh đại diện đã nằm trong ảnh bản đồ xuất từ Figma; chỉ đặt vùng bấm Back.
-  return (
-    <Press label="Quay lại" onPress={onBack} style={{ position: 'absolute', left: z(20), top: z(6), width: z(44), height: z(44) }} />
-  );
-}
-
-function DriveSheet({ expanded, onToggle, onClose, onStart }) {
-  return (
-    <View style={[st.sheet, expanded && { top: z(0) }]}>
-      <Press label="Mở rộng" onPress={onToggle} style={{ alignSelf: 'center', padding: z(6) }}><View style={st.grabber} /></Press>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Txt s={22} w="700" style={{ flex: 1 }}>Lái xe</Txt>
-        <Icon name="map-outline" size={20} />
-        <Press label="Đóng" onPress={onClose} style={[st.greyCircle, { width: z(28), height: z(28), marginLeft: z(14) }]}><Icon name="close" size={16} /></Press>
-      </View>
-      {expanded && (
-        <>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: z(20) }}>
-            {[['car-outline', '5 phút'], ['bicycle-outline', '4 phút'], ['bus-outline', '9 phút'], ['walk-outline', '9 phút']].map(([ic, t], i) => (
-              <View key={ic} style={{ flexDirection: 'row', alignItems: 'center', gap: z(4) }}>
-                <Icon name={ic} size={18} color={i ? C.black : C.green} /><Txt s={12} c={i ? C.black : C.green}>{t}</Txt>
-              </View>
-            ))}
-          </View>
-          <View style={{ height: 2, width: z(70), backgroundColor: C.green, marginTop: z(6) }} />
-          <View style={{ flexDirection: 'row', gap: z(14), marginTop: z(18) }}>
-            {['Khởi hành lúc 10:00 ▾', 'Tránh trạm thu phí', 'Tránh cao tốc'].map(t => <View key={t} style={st.chip}><Txt s={12}>{t}</Txt></View>)}
-          </View>
-          <Txt s={22} w="500" style={{ marginTop: z(20) }}>5 phút (2,0 km)</Txt>
-          <Txt s={14} c="#777" style={{ marginTop: z(4) }}>Tuyến đường gần nhất</Txt>
-          <View style={{ height: 1, backgroundColor: '#ddd', marginVertical: z(16) }} />
-          <Txt s={18} w="500">Các chặng</Txt>
-          <ScrollView style={{ flex: 1, marginTop: z(10) }}>
-            <View style={st.stepRow}><View style={[st.blueDot, { marginHorizontal: z(5) }]} /><Txt s={15} style={{ flex: 1 }}>Vị trí của bạn</Txt></View>
-            {STEPS.map(([ic, t, d, note]) => (
-              <View key={t} style={st.stepRow}>
-                <Icon name={ic} size={22} />
-                <View style={{ flex: 1, marginLeft: z(14), borderBottomWidth: 1, borderBottomColor: '#eee', paddingBottom: z(10) }}>
-                  <Txt s={15}>{t}</Txt>
-                  {note && <Txt s={11} c="#888" style={{ marginTop: z(4) }}>ⓘ {note}</Txt>}
-                  <Txt s={13} c="#888" style={{ marginTop: z(6) }}>{d}</Txt>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-        </>
-      )}
-      <View style={{ flexDirection: 'row', gap: z(10), marginTop: z(12), marginBottom: z(expanded ? 100 : 0) }}>
-        <Press label="Bắt đầu" onPress={onStart} style={[st.pillBtn, { backgroundColor: C.green }]}><Icon name="navigate-outline" size={16} color={C.white} /><Txt s={13} c={C.white}>Bắt đầu</Txt></Press>
-        <View style={st.pillBtn}><Icon name="location-outline" size={16} color={C.greenDeep} /><Txt s={13} c={C.greenDeep}>Thêm điểm dừng</Txt></View>
-        <View style={st.pillBtn}><Icon name="share-social-outline" size={16} color={C.greenDeep} /><Txt s={13} c={C.greenDeep}>Chia sẻ</Txt></View>
-      </View>
+function Chip({label,active,onPress,accessibilityLabel}){return <Press label={accessibilityLabel??label} onPress={onPress} style={[st.chip,active&&{backgroundColor:C.greenDeep}]}><Txt s={11} w={active?'700':'500'} c={active?'#fff':C.greenDeep}>{label}</Txt></Press>;}
+function PlaceCard({place,saved,onSaved,onDetail,onRoute,compact,distanceBasis}){
+  return <View style={[st.placeCard,compact&&{padding:11}]}>
+    <View style={{flexDirection:'row',alignItems:'flex-start',gap:8}}>
+      <Press label={`Chi tiết ${place.name}`} onPress={onDetail} style={{flex:1,flexDirection:'row',gap:8}}><BinIcon place={place} size={34}/><View style={{flex:1}}><Txt s={13} w="700" numberOfLines={compact?1:2}>{place.name}</Txt><Txt s={10} c="#5e8d52" style={{marginTop:3}}>{BIN_KINDS.find(item=>item.id===getPlaceKind(place))?.label} · {sourceLabel(place)}</Txt></View></Press>
+      <Press label={saved?'Bỏ lưu điểm thu gom':'Lưu điểm thu gom'} onPress={onSaved} style={{padding:5}}><Icon name={saved?'heart':'heart-outline'} size={20} color={C.greenDeep}/></Press>
     </View>
-  );
+    <Txt s={11} c="#75856c" numberOfLines={compact?1:2} style={{marginTop:7}}>{place.addr}</Txt>
+    <Txt s={10} c="#476C3E" numberOfLines={1} style={{marginTop:4}}>{materialSummary(place)}</Txt>
+    <ObservationBadge observation={place.observation} compact/>
+    <View style={{flexDirection:'row',alignItems:'center',gap:8,marginTop:8}}><Txt s={10} c="#7d8f70" style={{flex:1,lineHeight:14}}>{distanceLabel(place.distance)}{Number.isFinite(place.distance)?` · từ ${(distanceBasis||'Tâm bản đồ').toLocaleLowerCase('vi-VN')}`:''}</Txt><Press label={`Chỉ đường tới ${place.name}`} onPress={onRoute} style={st.smallButton}><Icon name="navigate-outline" size={13} color="#fff"/><Txt s={11} w="600" c="#fff">Chỉ đường</Txt></Press></View>
+  </View>;
 }
-
-function PlaceDetail({ onBack, onRoute }) {
-  return (
-    <ScrollView contentContainerStyle={{ paddingBottom: z(130) }}>
-      <View style={{ height: z(353) }}>
-        <Img name="map_detail" style={StyleSheet.absoluteFill} />
-        <Press label="Quay lại" onPress={onBack} style={{ position: 'absolute', left: z(10), top: z(14), padding: z(4) }}><Icon name="chevron-back" size={26} /></Press>
-      </View>
-      <View style={{ paddingHorizontal: z(26) }}>
-        <View style={{ flexDirection: 'row', gap: z(28), marginTop: z(-2) }}>
-          {[['Hữu cơ', '#f7d630'], ['Vô cơ', '#ec1c1c'], ['Tái chế', '#2a4f8c']].map(([t, c]) => (
-            <View key={t} style={[st.tag, { backgroundColor: c }]}><Txt s={13} w="700" c={c === '#f7d630' ? '#fff8c4' : C.white}>{t}</Txt></View>
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: z(18) }}>
-          <View style={{ flex: 1 }}>
-            <Txt s={22} w="700">Công viên cộng đồng A</Txt>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(4), marginTop: z(4) }}>
-              {[1, 2, 3, 4].map(i => <Icon key={i} name="star" size={20} color="#f2cf1f" />)}
-              <Icon name="star-half" size={20} color="#f2cf1f" />
-              <Txt s={13} w="700" style={{ marginLeft: z(8) }}>4.5</Txt>
-            </View>
-          </View>
-          <Press label="Chỉ đường" onPress={onRoute} style={st.routeBtn}><Txt s={14} w="700" c={C.white}>Chỉ đường</Txt></Press>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8), marginTop: z(16) }}>
-          <Icon name="location" size={18} color="#c62828" /><Txt s={14} c="#555">460 Trần Đại Nghĩa,Ngũ Hành Sơn,TP. Đà Nẵng</Txt>
-        </View>
-        <View style={{ flexDirection: 'row', gap: z(20), marginTop: z(22) }}>
-          <View><Txt s={15} w="600" c={C.green}>Tổng quan</Txt><View style={{ height: 2, backgroundColor: C.green, marginTop: z(4) }} /></View>
-          <Txt s={15} w="600">Bài đánh giá</Txt>
-        </View>
-        <Txt s={13} style={{ marginTop: z(14) }}>Liên quan đến nội dung tìm kiếm của bạn</Txt>
-        <View style={st.infoBox}>
-          {[['time-outline', <><Txt s={13} w="600" c={C.green}>Mở cửa    </Txt><Txt s={13}>Mở cửa suốt ngày</Txt></>],
-            ['trash-outline', <><Txt s={13} c="#999">Tình trạng: </Txt><Txt s={13} w="600" c={C.green}>Còn trống</Txt></>],
-            ['trash-outline', <Txt s={13}>congviencongdong.com.vn</Txt>],
-            ['call-outline', <Txt s={13}>023928465725</Txt>]].map(([ic, content], i) => (
-            <View key={i} style={st.infoRow}><Icon name={ic} size={20} color={i === 1 || i === 2 ? C.greenDeep : C.black} /><Txt s={13} style={{ marginLeft: z(12) }}>{content}</Txt></View>
-          ))}
-        </View>
-      </View>
-    </ScrollView>
-  );
+function EmptyPlaces({searched,filtered,onReset,onSearch,loading,onAdd,onExternal}){return <View style={st.empty}><Icon name="trash-outline" size={38} color={C.green}/><Txt s={16} w="700" center>{searched?'Chưa có địa điểm phù hợp':'Chưa tìm thùng rác trong khu vực'}</Txt><Txt s={12} c="#73866a" center style={{lineHeight:18}}>Dữ liệu OpenStreetMap tùy thuộc cộng đồng địa phương. Bạn có thể tìm quanh tâm bản đồ hoặc thêm địa điểm mình biết.</Txt>{filtered&&<Btn title="Xóa bộ lọc và từ khóa" onPress={onReset} bg="#e5f1dd" color={C.greenDeep} s={13} style={{alignSelf:'stretch'}}/>}<Btn title={loading?'Đang tìm…':'Tìm quanh tâm bản đồ'} disabled={loading} onPress={onSearch} s={13} style={{alignSelf:'stretch'}}/><Btn title="Tìm trên Google Maps" onPress={onExternal} bg="#e5f1dd" color={C.greenDeep} s={13} style={{alignSelf:'stretch'}}/><Btn title="Thêm địa điểm của tôi" onPress={onAdd} bg="#e5f1dd" color={C.greenDeep} s={13} style={{alignSelf:'stretch'}}/></View>;}
+function ModalTitle({title,onClose}){return <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Txt s={19} w="700" style={{flex:1}}>{title}</Txt><Press label="Đóng" onPress={onClose} style={{padding:6}}><Icon name="close" size={23}/></Press></View>;}
+function PointPicker({title,viewport,onClose,onConfirm,locate,locating}){
+  const [position,setPosition]=useState(viewport),[gpsError,setGpsError]=useState('');
+  return <View style={st.modal}><ModalTitle title={title} onClose={onClose}/><Txt s={12} c="#718164" style={{marginVertical:10,lineHeight:18}}>Kéo bản đồ để đặt dấu cộng đỏ vào vị trí cần chọn.</Txt><RecyclingMap viewport={position} onViewportChange={setPosition} pickMode style={{height:280,borderRadius:12}}/><Txt s={11} c="#6f8565" center style={{marginTop:10}}>{position.latitude.toFixed(6)}, {position.longitude.toFixed(6)}</Txt><Btn title="Dùng vị trí đã chọn" onPress={()=>onConfirm({latitude:position.latitude,longitude:position.longitude})} s={14} style={{marginTop:12}}/>{locate&&<Btn title={locating?'Đang lấy GPS…':'Dùng GPS của tôi'} disabled={locating} onPress={async()=>{const coords=await locate();if(coords){setPosition({...coords,zoom:16});setGpsError('');}else setGpsError('Chưa lấy được vị trí. Hãy kiểm tra quyền định vị hoặc chọn điểm trên bản đồ.');}} s={13} bg="#e6f1dd" color={C.greenDeep} style={{marginTop:8}}/>}{!!gpsError&&<Txt s={11} c="#b24335" accessibilityRole="alert" style={{marginTop:9,lineHeight:17}}>{gpsError}</Txt>}</View>;
 }
-
-const st = StyleSheet.create({
-  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(20), height: z(56) },
-  searchBox: { position: 'absolute', left: z(26), right: z(28), height: z(52), borderRadius: z(10), backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(14), ...shadow(4, 8, 0.25) },
-  hit: { position: 'absolute' },
-  binCard: { width: z(220), borderRadius: z(15), backgroundColor: C.white, padding: z(10), ...shadow(4, 8, 0.25) },
-  smallBtn: { backgroundColor: C.green, borderRadius: z(15), paddingHorizontal: z(8), paddingVertical: z(4) },
-  routeCard: { position: 'absolute', left: z(30), right: z(26), top: z(30), borderRadius: z(20), backgroundColor: C.white, paddingHorizontal: z(16), paddingVertical: z(6), ...shadow(4, 10, 0.25) },
-  routeRow: { flexDirection: 'row', alignItems: 'center', gap: z(16), height: z(48) },
-  blueDot: { width: z(14), height: z(14), borderRadius: z(7), backgroundColor: '#1a56f0', borderWidth: 2, borderColor: C.white, ...shadow(1, 2, 0.3) },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.white, borderTopLeftRadius: z(20), borderTopRightRadius: z(20), paddingHorizontal: z(20), paddingBottom: z(100), ...shadow(-4, 10, 0.15) },
-  grabber: { width: z(60), height: z(4), borderRadius: 2, backgroundColor: '#bbb' },
-  chip: { backgroundColor: '#e6f4e1', borderRadius: z(6), paddingHorizontal: z(10), paddingVertical: z(8) },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: z(8), gap: z(6) },
-  pillBtn: { flexDirection: 'row', alignItems: 'center', gap: z(6), backgroundColor: '#e6f4e1', borderRadius: z(20), paddingHorizontal: z(14), height: z(36) },
-  instruction: { position: 'absolute', left: z(10), right: z(12), top: z(13), height: z(92), borderRadius: z(20), backgroundColor: C.green, padding: z(16) },
-  then: { position: 'absolute', left: z(10), top: z(104), width: z(132), height: z(52), borderRadius: z(20), backgroundColor: '#2f8f34', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  sound: { position: 'absolute', right: z(18), top: z(178), width: z(44), height: z(44), borderRadius: z(22), backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
-  driveBottom: { position: 'absolute', left: z(30), right: z(28), bottom: z(96), height: z(90), borderRadius: z(20), backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: z(18), ...shadow(4, 10, 0.2) },
-  greyCircle: { width: z(54), height: z(54), borderRadius: z(27), backgroundColor: '#e3e3e3', alignItems: 'center', justifyContent: 'center' },
-  tag: { width: z(76), height: z(22), borderRadius: z(11), alignItems: 'center', justifyContent: 'center' },
-  routeBtn: { backgroundColor: C.green, borderRadius: z(10), paddingHorizontal: z(14), height: z(40), justifyContent: 'center', ...shadow(4, 4, 0.25) },
-  infoBox: { marginTop: z(10), borderRadius: z(15), backgroundColor: '#fafafa', ...shadow(2, 6, 0.1) },
-  infoRow: { flexDirection: 'row', alignItems: 'center', height: z(42), paddingHorizontal: z(10), borderBottomWidth: 1, borderBottomColor: '#eee' },
+function AddPlaceForm({place,viewport,onClose,onSave,locate,locating}){
+  const [name,setName]=useState(place?.name??''),[addr,setAddr]=useState(place?.addr??''),[hours,setHours]=useState(place?.hours??''),[note,setNote]=useState(place?.note??'');
+  const [kind,setKind]=useState(place?getPlaceKind(place):'litter_bin');
+  const [materialIds,setMaterialIds]=useState(place?getPlaceMaterialIds(place):[]);
+  const [picking,setPicking]=useState(false),[camera,setCamera]=useState(place?.coords?{...place.coords,zoom:16}:viewport);
+  const [latitude,setLatitude]=useState(place?.coords?String(place.coords.latitude):''),[longitude,setLongitude]=useState(place?.coords?String(place.coords.longitude):'');
+  const [error,setError]=useState(''),[saving,setSaving]=useState(false);
+  const setCoordinate=point=>{setLatitude(String(point.latitude));setLongitude(String(point.longitude));setCamera({...point,zoom:16});};
+  const save=async()=>{
+    if(saving)return;const position=latitude.trim()&&longitude.trim()?{latitude:Number(latitude.replace(',','.')),longitude:Number(longitude.replace(',','.'))}:null;
+    const categoryFor={paper:'recycle',plastic:'recycle',glass:'recycle',metal:'recycle',organic:'organic',batteries:'hazardous',electronics:'hazardous',textiles:'reuse',general:'general'};
+    const categories=[...new Set(materialIds.map(id=>categoryFor[id]).filter(Boolean))];
+    const form={name:name.trim(),addr:addr.trim(),hours:hours.trim(),note:note.trim(),kind,materialIds,categories,acceptanceKnown:materialIds.length>0,acceptedMaterials:materialIds.map(id=>BIN_MATERIALS.find(item=>item.id===id)?.label).filter(Boolean),coords:position};
+    const invalid=validatePlace(form);if(invalid){setError(invalid);return;}
+    if(!validCoordinates(position)){setError('Chọn vị trí trên bản đồ hoặc nhập tọa độ hợp lệ.');return;}
+    setSaving(true);try{const failure=await onSave(form);if(failure)setError(failure);}catch{setError('Chưa lưu được địa điểm. Hãy thử lại.');}finally{setSaving(false);}
+  };
+  return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={{width:'100%',maxWidth:430,maxHeight:'94%'}}><View style={st.modal}><ModalTitle title={picking?'Chọn vị trí thùng rác':place?'Sửa địa điểm':'Thêm thùng rác / địa điểm'} onClose={onClose}/>
+    {picking?<><Txt s={12} c="#718164" style={{marginVertical:10}}>Kéo bản đồ để đặt dấu cộng đỏ vào điểm thu gom.</Txt><RecyclingMap viewport={camera} onViewportChange={setCamera} pickMode style={{height:280,borderRadius:12}}/><Btn title="Xác nhận vị trí trên bản đồ" onPress={()=>{setCoordinate({latitude:Number(camera.latitude.toFixed(6)),longitude:Number(camera.longitude.toFixed(6))});setPicking(false);setError('');}} style={{marginTop:14}}/><Press label="Quay lại biểu mẫu" onPress={()=>setPicking(false)} style={{padding:12}}><Txt s={12} center c={C.greenDeep}>Quay lại biểu mẫu</Txt></Press></>:<>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{maxHeight:z(460)}} contentContainerStyle={{paddingTop:8}}><Txt s={11} c="#728469" style={{lineHeight:17}}>Địa điểm được lưu riêng trên thiết bị. Chọn đúng loại thùng và chỉ đánh dấu vật liệu bạn biết nơi đó tiếp nhận.</Txt>
+      {[['Tên điểm thu gom *',name,setName,'Tên điểm thu gom',100],['Địa chỉ *',addr,setAddr,'Đường, phường, thành phố',250],['Giờ tiếp nhận',hours,setHours,'Ví dụ: Thứ Bảy 8:00–11:00',100],['Ghi chú',note,setNote,'Điều cần lưu ý trước khi đến',500]].map(([label,value,setter,placeholder,maxLength])=><View key={label} style={{marginTop:12}}><Txt s={12} w="600">{label}</Txt><TextInput accessibilityLabel={label} value={value} onChangeText={value=>{setter(value);setError('');}} placeholder={placeholder} maxLength={maxLength} style={st.formInput}/></View>)}
+      <Txt s={12} w="600" style={{marginTop:14}}>Loại địa điểm *</Txt><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}>{BIN_KINDS.map(item=><BinChoice key={item.id} {...item} active={kind===item.id} onPress={()=>setKind(item.id)} accessibilityLabel={`Loại ${item.label}`}/>)}</View>
+      <Txt s={12} w="600" style={{marginTop:14}}>Vật liệu tiếp nhận</Txt><Txt s={11} c="#718367" style={{marginTop:5,lineHeight:17}}>Chọn nhiều loại nếu có nhãn rõ ràng. Để “Chưa rõ” nếu bạn chưa biết.</Txt><View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:8}}><BinChoice label="Chưa rõ" active={materialIds.length===0} onPress={()=>setMaterialIds([])}/>{BIN_MATERIALS.map(item=><BinChoice key={item.id} {...item} active={materialIds.includes(item.id)} onPress={()=>setMaterialIds(values=>values.includes(item.id)?values.filter(id=>id!==item.id):[...values,item.id])} accessibilityLabel={`Vật liệu ${item.label}`}/>)}</View>
+      <Txt s={12} w="600" style={{marginTop:15}}>Vị trí trên bản đồ *</Txt><View style={{flexDirection:'row',gap:8,marginTop:8}}><Btn title="Chọn trên bản đồ" onPress={()=>setPicking(true)} bg="#e4f1da" color={C.greenDeep} s={11} h={38} style={{flex:1}}/><Btn title={locating?'Đang lấy…':'GPS tại đây'} onPress={async()=>{const point=await locate();if(point){setCoordinate(point);setError('');}else setError('Chưa lấy được vị trí. Hãy kiểm tra quyền định vị hoặc chọn trên bản đồ.');}} disabled={locating} bg="#e4f1da" color={C.greenDeep} s={11} h={38} style={{flex:1}}/></View><View style={{flexDirection:'row',gap:8}}><TextInput value={latitude} onChangeText={setLatitude} placeholder="Vĩ độ" accessibilityLabel="Vĩ độ địa điểm" keyboardType="numbers-and-punctuation" style={[st.formInput,{flex:1}]}/><TextInput value={longitude} onChangeText={setLongitude} placeholder="Kinh độ" accessibilityLabel="Kinh độ địa điểm" keyboardType="numbers-and-punctuation" style={[st.formInput,{flex:1}]}/></View>
+      {error&&<Txt s={12} c="#b24335" accessibilityRole="alert" style={{marginTop:10}}>{error}</Txt>}
+    </ScrollView><Btn title={saving?'Đang lưu…':'Lưu địa điểm'} onPress={save} disabled={saving} s={14} style={{marginTop:14}}/>
+    </>}
+  </View></KeyboardAvoidingView>;
+}
+function PlaceDetail({place,saved,onSaved,onRoute,onEdit,onDelete,onSource,distance,distanceBasis,observation,onObservation}){
+  const store=useStore();const [tab,setTab]=useState('overview'),[note,setNote]=useState(''),[stars,setStars]=useState(5),[message,setMessage]=useState('');
+  const notes=store.placeNotes?.[place.id]??[];
+  const saveNote=async()=>{if(!note.trim())return;const result=await store.update(s=>({placeNotes:{...(s.placeNotes??{}),[place.id]:[{id:`note-${Date.now()}`,text:note.trim(),stars,date:new Date().toISOString()},...(s.placeNotes?.[place.id]??[])]}}));if(result?.ok){setNote('');setMessage('Đã lưu ghi chú.');}else setMessage(result?.message||'Chưa lưu được ghi chú.');};
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,paddingBottom:115}}>
+    {validCoordinates(place.coords)&&<RecyclingMap viewport={{...place.coords,zoom:16}} markers={[place]} selectedId={place.id} observations={{[place.id]:observation}} style={{height:230,borderRadius:16}}/>}
+    <View style={{flexDirection:'row',gap:10,alignItems:'flex-start',marginTop:16}}><BinIcon place={place} size={42}/><View style={{flex:1}}><Txt s={22} w="700">{place.name}</Txt><Txt s={11} c="#638956" style={{marginTop:5}}>{BIN_KINDS.find(item=>item.id===getPlaceKind(place))?.label} · {sourceLabel(place)}</Txt></View><Press label={saved?'Bỏ lưu địa điểm':'Lưu địa điểm'} onPress={onSaved} style={{padding:8}}><Icon name={saved?'heart':'heart-outline'} size={25} color={C.greenDeep}/></Press></View>
+    <Txt s={13} c="#718469" style={{marginTop:12,lineHeight:19}}>{place.addr}</Txt><Txt s={11} c="#829075" style={{marginTop:7}}>{distanceLabel(distance)}{Number.isFinite(distance)?` · từ ${(distanceBasis||'Tâm bản đồ').toLocaleLowerCase('vi-VN')} · đường chim bay`:''}</Txt>
+    <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginTop:12}}>{getPlaceMaterialIds(place).map(id=>{const item=BIN_MATERIALS.find(row=>row.id===id);return <View key={id} style={[st.chip,{flexDirection:'row',gap:5,alignItems:'center'}]}><Icon name={item.icon} size={14} color={item.color}/><Txt s={11} c={C.greenDeep}>{item.label}</Txt></View>;})}{!getPlaceMaterialIds(place).length&&<Txt s={12} c="#718367">Chưa rõ vật liệu tiếp nhận</Txt>}</View>
+    {place.source==='osm'&&<View style={st.infoNotice}><Txt s={11} c="#697d5e" style={{lineHeight:17}}>Nguồn dữ liệu cộng đồng, chưa xác nhận giờ hoạt động. {place.acceptedMaterials?.length?`Vật liệu được gắn nhãn: ${place.acceptedMaterials.join(', ')}.`:'Chưa có nhãn loại vật liệu tiếp nhận. Liên hệ nơi tiếp nhận trước khi đến.'}</Txt></View>}
+    {place.sample&&<View style={st.infoNotice}><Txt s={11} c="#8b6a37">Đây là địa điểm mẫu của thiết kế đã lưu từ bản cũ, chưa được xác minh.</Txt></View>}
+    <Btn title="Lập lộ trình" onPress={onRoute} style={{marginTop:16}}/>
+    <BinObservationEditor observation={observation} onSave={onObservation}/>
+    <View style={{flexDirection:'row',gap:8,marginTop:18}}><Chip label="Tổng quan" active={tab==='overview'} onPress={()=>setTab('overview')}/><Chip label="Ghi chú của tôi" active={tab==='notes'} onPress={()=>setTab('notes')}/></View>
+    {tab==='overview'?<View style={st.detailInfo}><Txt s={13} w="600">Giờ tiếp nhận</Txt><Txt s={12} c="#708467" style={{marginTop:5,lineHeight:18}}>{place.hours||'Chưa có thông tin giờ tiếp nhận.'}</Txt><Txt s={13} w="600" style={{marginTop:15}}>Lưu ý</Txt><Txt s={12} c="#708467" style={{marginTop:5,lineHeight:18}}>{place.note||'Đóng gói gọn, kiểm tra loại vật liệu điểm thu gom tiếp nhận.'}</Txt><Press label={place.source==='osm'?'Xem nguồn OpenStreetMap':'Xem địa chỉ trên Google Maps'} onPress={onSource} style={st.sourceLink}><Icon name="open-outline" size={18} color={C.greenDeep}/><Txt s={12} c={C.greenDeep}>{place.source==='osm'?'Xem nguồn OpenStreetMap':'Xem địa chỉ trên Google Maps'}</Txt></Press>{!place.sample&&place.source!=='osm'&&<View style={{flexDirection:'row',gap:8,marginTop:12}}><Btn title="Sửa địa điểm" onPress={onEdit} bg="#e4f1db" color={C.greenDeep} s={12} style={{flex:1}}/><Btn title="Xóa địa điểm" onPress={onDelete} bg="#fff0ec" color="#b84b3e" s={12} style={{flex:1}}/></View>}</View>:<View style={{marginTop:15}}><Txt s={11} c="#7a8a70">Ghi chú riêng của bạn, không phải đánh giá công khai.</Txt><View style={{flexDirection:'row',marginTop:10}}>{[1,2,3,4,5].map(value=><Press key={value} label={`${value} sao`} onPress={()=>setStars(value)} style={{padding:8}}><Icon name={value<=stars?'star':'star-outline'} size={25} color="#e6b73e"/></Press>)}</View><TextInput value={note} onChangeText={value=>{setNote(value);setMessage('');}} multiline maxLength={1000} accessibilityLabel="Nội dung ghi chú địa điểm" placeholder="Điều cần lưu ý khi đến…" style={[st.formInput,{minHeight:90,textAlignVertical:'top'}]}/><Btn title="Lưu ghi chú" onPress={saveNote} disabled={!note.trim()} s={13} style={{marginTop:9}}/>{message&&<Txt s={11} c={C.greenDeep} style={{marginTop:8}}>{message}</Txt>}{notes.map(item=><View key={item.id} style={st.detailInfo}><View style={{flexDirection:'row',alignItems:'center'}}><Txt s={12} c="#bd982b" style={{flex:1}}>{'★'.repeat(Math.max(0,Math.min(5,Number(item.stars)||0)))}</Txt><Txt s={10} c="#829275">{new Date(item.date).toLocaleDateString('vi-VN')}</Txt><Press label="Xóa ghi chú" onPress={()=>store.update(s=>({placeNotes:{...(s.placeNotes??{}),[place.id]:(s.placeNotes?.[place.id]??[]).filter(n=>n.id!==item.id)}}))} style={{padding:8}}><Icon name="trash-outline" size={17}/></Press></View><Txt s={12} style={{lineHeight:18}}>{item.text}</Txt></View>)}</View>}
+  </ScrollView>;
+}
+const st=StyleSheet.create({
+  header:{flexDirection:'row',alignItems:'center',gap:9,paddingHorizontal:12,paddingVertical:11,backgroundColor:'#f3f8f0'},headerButton:{padding:6},addButton:{backgroundColor:'#dfefd6',padding:9,borderRadius:22},
+  searchModes:{flexDirection:'row',alignItems:'center',gap:7,paddingHorizontal:15,paddingBottom:7},searchMode:{paddingHorizontal:12,paddingVertical:6,borderRadius:12},filterButton:{flexDirection:'row',alignItems:'center',gap:3,padding:8,borderRadius:12,backgroundColor:'#e7f0df'},resultsLine:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:15,paddingBottom:7},
+  searchBox:{marginHorizontal:14,marginBottom:8,paddingLeft:12,paddingRight:5,borderRadius:13,backgroundColor:'#fff',borderWidth:1,borderColor:'#dfebd8',flexDirection:'row',alignItems:'center',gap:7},searchInput:{flex:1,minHeight:43,fontSize:13,color:'#20311d'},searchGo:{width:33,height:33,borderRadius:10,backgroundColor:C.green,alignItems:'center',justifyContent:'center'},
+  filters:{paddingHorizontal:14,gap:7,paddingBottom:8,alignItems:'center'},chip:{borderRadius:18,paddingHorizontal:12,paddingVertical:8,backgroundColor:'#e4f1da'},toolbar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:14,paddingBottom:8},locate:{flexDirection:'row',alignItems:'center',gap:5,padding:6},
+  discoveryDock:{position:'absolute',bottom:30,left:12,flexDirection:'row',gap:6},radius:{backgroundColor:'#fff',borderRadius:17,paddingHorizontal:11,justifyContent:'center'},discoverButton:{backgroundColor:C.greenDeep,borderRadius:18,paddingHorizontal:12,paddingVertical:10,flexDirection:'row',alignItems:'center',gap:7},
+  bottomCards:{paddingTop:9,paddingBottom:100,backgroundColor:'#f3f8f0'},placeCard:{padding:14,backgroundColor:'#fff',borderRadius:15,borderWidth:1,borderColor:'#dfead7'},smallButton:{backgroundColor:C.green,borderRadius:16,paddingHorizontal:11,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:4},listTitle:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:10},empty:{padding:22,alignItems:'center',gap:14,backgroundColor:'#fff',borderRadius:18},
+  addressPanel:{marginHorizontal:14,backgroundColor:'#fff',borderWidth:1,borderColor:'#dce7d5',borderRadius:12,maxHeight:250},addressRow:{padding:10,flexDirection:'row',gap:8,alignItems:'center',borderTopWidth:1,borderTopColor:'#ecf1e7'},
+  banner:{position:'absolute',left:14,right:14,bottom:101,borderWidth:1,borderColor:'#cee2c2',backgroundColor:'#edf8e6',borderRadius:12,padding:11,flexDirection:'row',alignItems:'center',gap:6},
+  routeSheet:{backgroundColor:'#fff',borderTopLeftRadius:20,borderTopRightRadius:20,padding:15,paddingBottom:100},startRow:{flexDirection:'row',alignItems:'center',gap:8,paddingVertical:10},travelModes:{flexDirection:'row',gap:7},travelButton:{flex:1,backgroundColor:'#f1f7ec',paddingVertical:8,borderRadius:11,alignItems:'center',gap:4,borderWidth:1,borderColor:'transparent'},travelActive:{borderColor:C.green,backgroundColor:'#dfeeda'},routeResult:{marginTop:12,gap:5},shareButton:{width:39,alignItems:'center',justifyContent:'center',backgroundColor:'#f0f6eb',borderRadius:13},stopRow:{flexDirection:'row',alignItems:'center',gap:9,paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#eaf0e4'},
+  modal:{width:'100%',maxWidth:430,maxHeight:'96%',backgroundColor:'#fff',borderRadius:22,padding:18},formInput:{backgroundColor:'#f6faf2',color:'#172515',borderWidth:1,borderColor:'#d8e5cf',borderRadius:10,paddingHorizontal:11,paddingVertical:11,minHeight:43,fontSize:13,marginTop:6},detailInfo:{padding:15,backgroundColor:'#fff',borderRadius:14,marginTop:14,borderWidth:1,borderColor:'#e0ead8'},infoNotice:{padding:11,backgroundColor:'#eaf3e0',borderRadius:11,marginTop:12},sourceLink:{flexDirection:'row',alignItems:'center',gap:7,paddingTop:16},
 });

@@ -77,9 +77,9 @@ export const groups = [
     ],
     noteTitle: '⚠️ Lưu ý khi phân loại rác y tế',
     notes: [
-      'Dụng cụ có dính máu, dịch, kim tiêm, bông băng → rác lây nhiễm (thùng màu vàng).',
-      'Dụng cụ bằng nhựa, thủy tinh sạch → có thể tái chế (thùng màu xanh).',
-      'Dụng cụ chứa hóa chất, thuốc, pin, thủy ngân → rác nguy hại (thùng màu đỏ hoặc đen).',
+      'Dụng cụ đã dùng, kim tiêm hoặc bông băng dính dịch: thu gom riêng theo hướng dẫn của cơ sở y tế.',
+      'Bao bì sạch, chưa tiếp xúc chất lây nhiễm: hỏi đơn vị thu gom trước khi đưa vào tái chế.',
+      'Dụng cụ chứa hóa chất, thuốc, pin, thủy ngân: cần điểm tiếp nhận chuyên dụng; không trộn rác sinh hoạt.',
     ],
   },
 ];

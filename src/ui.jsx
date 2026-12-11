@@ -1,9 +1,9 @@
-import React from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from './primitives';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { C, z, shadow } from './theme';
+import { C, z, shadow, useTheme, themeColor } from './theme';
 import { IMG } from './assets';
 import { useNav } from './nav';
 
@@ -13,45 +13,67 @@ export function Txt({ s = 14, w = '400', c = C.black, center, style, children, .
 
 export function Press({ style, children, label, onPress, disabled, ...rest }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} {...rest}
-      style={({ pressed }) => [typeof style === 'function' ? style(pressed) : style, pressed && { opacity: 0.7 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={typeof label === 'string' ? label : undefined} accessibilityState={{ disabled: !!disabled }} hitSlop={8} disabled={disabled} onPress={onPress} {...rest}
+      style={({ pressed }) => [typeof style === 'function' ? style(pressed) : style, pressed && { opacity: 0.7 }, disabled && { opacity: 0.45 }]}>
       {children}
     </Pressable>
   );
 }
 
-export function Img({ name, style, mode = 'cover', ...rest }) {
-  const fill = style === StyleSheet.absoluteFill ? [style, { width: '100%', height: '100%' }] : style;
-  return <Image source={IMG[name]} style={fill} resizeMode={mode} {...rest} />;
+export function Img({ name, source, style, mode = 'cover', onError, ...rest }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [name, source]);
+  const flat = StyleSheet.flatten(style);
+  const absoluteFill = flat?.position === 'absolute' && flat.top === 0 && flat.bottom === 0 && flat.left === 0 && flat.right === 0;
+  const fill = absoluteFill ? [{ width: '100%', height: '100%' }, style] : style;
+  const resolved = source ?? (typeof name === 'string' && /^(file:|content:|https?:|data:|blob:)/.test(name) ? { uri: name } : typeof name === 'object' ? name : IMG[name]);
+  return <Image source={failed || !resolved ? IMG.logo : resolved} style={fill} resizeMode={mode} onError={event => { setFailed(true); onError?.(event); }} {...rest} />;
+}
+export function Icon({ name, size = 24, color = C.black, mc }) {
+  const { dark } = useTheme();
+  const resolved = themeColor(color,dark,'text');
+  return mc ? <MaterialCommunityIcons name={name} size={z(size)} color={resolved} /> : <Ionicons name={name} size={z(size)} color={resolved} />;
 }
 
-export const Icon = ({ name, size = 24, color = C.black, mc }) => mc
-  ? <MaterialCommunityIcons name={name} size={z(size)} color={color} />
-  : <Ionicons name={name} size={z(size)} color={color} />;
-
-// Thanh điều hướng dưới: 4 tab + nút quét ở giữa (theo component "Group 36934" trong Figma).
-const TABS = [
+// Thanh điều hướng dưới: 4 tab + nút quét ở giữa (theo component "Group 36934" / "481:7273" trong Figma).
+const LEFT_TABS = [
   { id: 'home', icon: 'home-outline' },
   { id: 'map', icon: 'map-marker-radius-outline', mc: true },
-  { id: 'scan' },
+];
+const RIGHT_TABS = [
   { id: 'rewards', icon: 'storefront-outline' },
   { id: 'profile', icon: 'person-circle-outline' },
 ];
-export function BottomNav({ active, notchColor = C.white, dim }) {
+export function BottomNav({ active, dim }) {
   const nav = useNav();
   const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom - 4, 6);
+  const renderTab = (t, isEdgeLeft, isEdgeRight) => {
+    const isActive = active === t.id;
+    const label = {home:'Trang chủ', map:'Bản đồ', rewards:'Tích điểm', profile:'Cá nhân'}[t.id];
+    return (
+      <Press key={t.id} label={label} accessibilityState={{ selected: isActive }} onPress={() => nav.reset(t.id)}
+        style={[st.tab, isActive && st.tabActive, isActive && isEdgeLeft && st.tabActiveLeft, isActive && isEdgeRight && st.tabActiveRight]}>
+        <Icon name={t.icon} mc={t.mc} size={28} color={C.white} />
+      </Press>
+    );
+  };
   return (
-    <View style={[st.navWrap, dim && { opacity: 0.45 }]} pointerEvents={dim ? 'none' : 'auto'}>
-      <View style={[st.navBar, { paddingBottom: Math.max(insets.bottom - 6, 0) }]}>
-        {TABS.map(t => t.id === 'scan' ? <View key="gap" style={{ width: z(90) }} /> : (
-          <Press key={t.id} label={t.id} onPress={() => nav.reset(t.id)} style={[st.tab, active === t.id && st.tabActive]}>
-            <Icon name={t.icon} mc={t.mc} size={30} color={C.white} />
-          </Press>
-        ))}
+    <View style={[st.navWrap, dim && { opacity: 0.45 }]} pointerEvents={dim ? 'none' : 'box-none'}>
+      <View style={st.navRow} pointerEvents="box-none">
+        <View style={[st.wing, st.wingLeft, { paddingBottom: bottomPad }]}>
+          {LEFT_TABS.map((t, i) => renderTab(t, i === 0, false))}
+        </View>
+        <View style={[st.centerBridge, { paddingBottom: bottomPad }]} pointerEvents="none" />
+        <View style={[st.wing, st.wingRight, { paddingBottom: bottomPad }]}>
+          {RIGHT_TABS.map((t, i) => renderTab(t, false, i === 1))}
+        </View>
       </View>
-      <View style={[st.notch, { backgroundColor: notchColor }]} pointerEvents="none" />
-      <Press label="Quét rác" onPress={() => nav.reset('scan')} style={st.scanBtn}>
-        <Icon name="scan-helper" mc size={34} color={C.black} />
+      <Press label="Quét rác" onPress={() => nav.reset('scan')} style={[st.scanBtn, { bottom: z(24) + bottomPad }]}>
+        <View style={st.scanInner}>
+          <Icon name="scan-helper" mc size={32} color={C.black} />
+          <View style={st.scanLine} />
+        </View>
       </Press>
     </View>
   );
@@ -59,10 +81,11 @@ export function BottomNav({ active, notchColor = C.white, dim }) {
 
 // Khung màn hình chung: vùng an toàn + thanh trạng thái + bottom nav.
 export function Screen({ children, bg = C.white, topBg, light, nav = true, active, notch, dimNav, overlay }) {
+  const { dark } = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
-      <StatusBar style={light ? 'light' : 'dark'} />
-      <SafeAreaView edges={['top']} style={{ backgroundColor: topBg ?? bg }} />
+      <StatusBar style={light || dark ? 'light' : 'dark'} />
+      <SafeAreaView edges={['top']} style={{ backgroundColor: themeColor(topBg ?? bg, dark) }} />
       <View style={{ flex: 1 }}>{children}</View>
       {nav && <BottomNav active={active} notchColor={notch ?? bg} dim={dimNav} />}
       {overlay}
@@ -71,7 +94,7 @@ export function Screen({ children, bg = C.white, topBg, light, nav = true, activ
 }
 
 export function Scroll({ children, style, contentStyle, pad = 120, ...rest }) {
-  return <ScrollView style={[{ flex: 1 }, style]} contentContainerStyle={[{ paddingBottom: z(pad) }, contentStyle]} showsVerticalScrollIndicator={false} {...rest}>{children}</ScrollView>;
+  return <ScrollView style={[{ flex: 1 }, style]} contentContainerStyle={[{ paddingBottom: z(pad) }, contentStyle]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} {...rest}>{children}</ScrollView>;
 }
 
 // Header nền xanh: nút back, tiêu đề, nút phải.
@@ -91,32 +114,32 @@ export function GreenHeader({ title, onBack, right, size = 32, align = 'center',
   );
 }
 
-export function WhiteHeader({ title, onBack, right, size = 26 }) {
+export function WhiteHeader({ title, onBack, right, size = 26, center }) {
   const nav = useNav();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(16), height: z(64) }}>
       <Press label="Quay lại" onPress={onBack ?? nav.back} style={{ padding: z(6), marginRight: z(8) }}>
         <Icon name="chevron-back" size={26} />
       </Press>
-      <Txt s={size} w="700" style={{ flex: 1 }} numberOfLines={1}>{title}</Txt>
+      <Txt s={size} w="700" center={center} style={[{ flex: 1 }, center && !right && { marginRight: z(38) }]} numberOfLines={1}>{title}</Txt>
       {right}
     </View>
   );
 }
 
-export function Btn({ title, onPress, bg = C.green, color = C.white, style, s = 15, w = '700', icon, h = 44, radius = 30, outline }) {
+export function Btn({ title, onPress, bg = C.green, color = C.white, style, s = 15, w = '700', icon, h = 44, radius = 30, outline, disabled, loading, ...rest }) {
   return (
-    <Press label={title} onPress={onPress} style={[{ backgroundColor: bg, height: z(h), borderRadius: z(radius), alignItems: 'center', justifyContent: 'center', flexDirection: 'row', paddingHorizontal: z(18), gap: z(8) }, outline && { borderWidth: 1, borderColor: outline }, style]}>
+    <Press label={title} onPress={onPress} disabled={disabled || loading} {...rest} style={[{ backgroundColor: bg, minHeight: z(h), borderRadius: z(radius), alignItems: 'center', justifyContent: 'center', flexDirection: 'row', paddingHorizontal: z(18), paddingVertical: z(8), gap: z(8) }, outline && { borderWidth: 1, borderColor: outline }, style]}>
       {icon}
-      <Txt s={s} w={w} c={color}>{title}</Txt>
+      <Txt s={s} w={w} c={color} center>{loading ? 'Đang xử lý…' : title}</Txt>
     </Press>
   );
 }
 
 export function Overlay({ visible, onClose, children, dim = 'rgba(0,0,0,0.35)', center = true }) {
   return (
-    <Modal visible={!!visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: dim, justifyContent: center ? 'center' : 'flex-end', alignItems: 'center', padding: z(20) }]}>
+    <Modal visible={!!visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: dim, justifyContent: center ? 'center' : 'flex-end', alignItems: 'center', padding: z(20) }]} accessibilityViewIsModal>
         <Pressable accessibilityLabel="Đóng" style={StyleSheet.absoluteFill} onPress={onClose} />
         {children}
       </View>
@@ -142,9 +165,17 @@ export function SearchBox({ placeholder = 'Tìm kiếm.....', value, onChangeTex
   );
 }
 
-// Chữ "CHÚC MỪNG" vàng viền đậm như trong thiết kế.
+// Chữ vàng viền đậm như "CHÚC MỪNG", số điểm thưởng trong thiết kế Figma.
+export function YellowText({ s = 17, w = '900', style, children }) {
+  return (
+    <Txt s={s} w={w} c="#f2e600" style={[{ textShadowColor: '#5b4b00', textShadowRadius: 2, textShadowOffset: { width: 1, height: 1 } }, style]}>
+      {children}
+    </Txt>
+  );
+}
+
 export function Congrats({ s = 22 }) {
-  return <Txt s={s} w="900" c="#f2e600" center style={{ textShadowColor: '#5b4b00', textShadowRadius: 2, textShadowOffset: { width: 1, height: 1 }, letterSpacing: 0.5 }}>CHÚC MỪNG</Txt>;
+  return <YellowText s={s} style={{ textAlign: 'center', letterSpacing: 0.5 }}>CHÚC MỪNG</YellowText>;
 }
 
 export function Dots({ count, index, active = C.lime, inactive = C.greyLight }) {
@@ -159,9 +190,16 @@ export function Dots({ count, index, active = C.lime, inactive = C.greyLight }) 
 
 const st = StyleSheet.create({
   navWrap: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  navBar: { backgroundColor: C.green, minHeight: z(75), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: z(12), borderTopLeftRadius: z(30), borderTopRightRadius: z(30) },
-  tab: { width: z(76), height: z(48), borderRadius: z(25), alignItems: 'center', justifyContent: 'center' },
-  tabActive: { backgroundColor: C.greenNav },
-  notch: { position: 'absolute', alignSelf: 'center', top: z(-52), width: z(94), height: z(94), borderRadius: z(47) },
-  scanBtn: { position: 'absolute', alignSelf: 'center', top: z(-36), width: z(72), height: z(72), borderRadius: z(36), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...shadow(4, 8, 0.25) },
+  navRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  wing: { flex: 1, backgroundColor: C.green, minHeight: z(72), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingTop: z(10) },
+  wingLeft: { borderTopRightRadius: z(36), paddingRight: z(8) },
+  wingRight: { borderTopLeftRadius: z(36), paddingLeft: z(8) },
+  centerBridge: { width: z(72), height: z(32), backgroundColor: C.green, marginHorizontal: z(-18) },
+  tab: { width: z(74), height: z(46), borderRadius: z(24), alignItems: 'center', justifyContent: 'center' },
+  tabActive: { backgroundColor: '#258b28' },
+  tabActiveLeft: { borderBottomLeftRadius: z(40) },
+  tabActiveRight: { borderBottomRightRadius: z(40) },
+  scanBtn: { position: 'absolute', alignSelf: 'center', width: z(74), height: z(74), borderRadius: z(37), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...shadow(4, 10, 0.25) },
+  scanInner: { alignItems: 'center', justifyContent: 'center' },
+  scanLine: { position: 'absolute', width: z(16), height: z(2.5), borderRadius: 2, backgroundColor: C.black },
 });

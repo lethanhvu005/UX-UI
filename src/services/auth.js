@@ -1,0 +1,91 @@
+import * as Crypto from 'expo-crypto';
+import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+
+// Device-local credentials. This is not server authentication or an encrypted vault.
+// PBKDF2 is provided by @noble/hashes; random salts and recovery codes use the OS RNG.
+export const PASSWORD_ITERATIONS = 210000;
+export const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
+export const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value));
+export function passwordError(value) {
+  if (typeof value !== 'string' || value.length < 8) return 'Mật khẩu cần ít nhất 8 ký tự.';
+  if (value.length > 256) return 'Mật khẩu tối đa 256 ký tự.';
+  if (!/[A-Za-zÀ-ỹ]/.test(value) || !/\d/.test(value)) return 'Mật khẩu cần có cả chữ và số.';
+  return '';
+}
+export function registrationErrors({ name, email, password, confirm }) {
+  const errors = {};
+  if (!String(name ?? '').trim()) errors.name = 'Nhập tên của bạn.';
+  else if (String(name).trim().length > 60) errors.name = 'Tên tối đa 60 ký tự.';
+  if (!validEmail(email)) errors.email = 'Nhập địa chỉ email hợp lệ.';
+  const issue = passwordError(password);
+  if (issue) errors.password = issue;
+  if (confirm !== undefined && password !== confirm) errors.confirm = 'Mật khẩu nhập lại chưa khớp.';
+  return errors;
+}
+const newHex = async size => bytesToHex(await Crypto.getRandomBytesAsync(size));
+async function hashSecret(secret, salt = null) {
+  const actualSalt = salt ?? await newHex(16);
+  const hash = await pbkdf2Async(sha256, utf8ToBytes(secret), hexToBytes(actualSalt), {
+    c: PASSWORD_ITERATIONS, dkLen: 32, asyncTick: 10,
+  });
+  return { algorithm: 'PBKDF2-SHA256', iterations: PASSWORD_ITERATIONS, salt: actualSalt, hash: bytesToHex(hash) };
+}
+async function verifySecret(record, secret) {
+  if (!record || record.algorithm !== 'PBKDF2-SHA256' || typeof secret !== 'string') return false;
+  if (!Number.isInteger(record.iterations) || record.iterations < 10000 || record.iterations > 1000000) return false;
+  if (!/^[a-f0-9]{32}$/.test(record.salt ?? '') || !/^[a-f0-9]{64}$/.test(record.hash ?? '')) return false;
+  const derived = await pbkdf2Async(sha256, utf8ToBytes(secret), hexToBytes(record.salt), {
+    c: record.iterations, dkLen: 32, asyncTick: 10,
+  });
+  const expected = hexToBytes(record.hash);
+  let difference = derived.length ^ expected.length;
+  for (let i = 0; i < derived.length; i++) difference |= derived[i] ^ expected[i];
+  return difference === 0;
+}
+const normalizeRecovery = code => String(code ?? '').replace(/[\s-]/g, '').toUpperCase();
+async function newRecovery() {
+  const code = (await newHex(16)).toUpperCase();
+  return { recoveryCode: code.match(/.{1,8}/g).join('-'), recovery: await hashSecret(code) };
+}
+export function publicAccount(account) {
+  if (!account) return null;
+  return {
+    id: account.id, name: account.name, email: account.email, createdAt: account.createdAt,
+    loginHistory: account.loginHistory ?? [], hasPasscode: !!account.passcode,
+  };
+}
+export async function createAccount({ name, email, password }) {
+  const errors = registrationErrors({ name, email, password });
+  if (Object.keys(errors).length) throw new Error(Object.values(errors)[0]);
+  const passwordRecord = await hashSecret(password);
+  const { recoveryCode, recovery } = await newRecovery();
+  const account = {
+    id: `account_${await newHex(12)}`, name: name.trim(), email: normalizeEmail(email),
+    password: passwordRecord, recovery, createdAt: new Date().toISOString(), loginHistory: [],
+  };
+  return { account, recoveryCode };
+}
+export const verifyPassword = (account, password) => verifySecret(account?.password, password);
+export async function recoverAccount(account, code, newPassword) {
+  if (!account || !await verifySecret(account.recovery, normalizeRecovery(code))) throw new Error('Email hoặc mã khôi phục chưa đúng.');
+  const issue = passwordError(newPassword);
+  if (issue) throw new Error(issue);
+  const password = await hashSecret(newPassword);
+  const { recoveryCode, recovery } = await newRecovery();
+  return { account: { ...account, password, recovery, passcode: null, passwordChangedAt: new Date().toISOString() }, recoveryCode };
+}
+export async function changeAccountPassword(account, currentPassword, newPassword) {
+  if (!account || !await verifyPassword(account, currentPassword)) throw new Error('Mật khẩu hiện tại chưa đúng.');
+  const issue = passwordError(newPassword);
+  if (issue) throw new Error(issue);
+  if (currentPassword === newPassword) throw new Error('Mật khẩu mới cần khác mật khẩu hiện tại.');
+  return { ...account, password: await hashSecret(newPassword), passwordChangedAt: new Date().toISOString() };
+}
+export async function setAccountPasscode(account, currentPassword, passcode) {
+  if (!account || !await verifyPassword(account, currentPassword)) throw new Error('Mật khẩu tài khoản chưa đúng.');
+  if (passcode && !/^\d{6}$/.test(passcode)) throw new Error('Mật mã gồm đúng 6 chữ số.');
+  return { ...account, passcode: passcode ? await hashSecret(passcode) : null };
+}
+export const verifyPasscode = (account, passcode) => /^\d{6}$/.test(String(passcode)) && verifySecret(account?.passcode, passcode);

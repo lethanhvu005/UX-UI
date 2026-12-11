@@ -1,113 +1,209 @@
 import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
+import { LinearGradient } from '../primitives';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { C, z, shadow } from '../theme';
-import { Icon, Press, Txt } from '../ui';
+import { Icon, Press, Txt, Screen, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
+import { passwordError, registrationErrors, validEmail } from '../services/auth';
 
-// Đăng nhập (205:2217) và Đăng ký (205:2423): thẻ trắng trên nền gradient xanh.
+// Keep the original green card / pill tabs. Local account behavior is explicit.
 export function Auth({ mode = 'login' }) {
   const nav = useNav();
   const store = useStore();
   const isLogin = mode === 'login';
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(nav.route.params?.email ?? '');
   const [pass, setPass] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
-  const submit = () => {
-    if (!email.trim() || !pass.trim() || (!isLogin && !name.trim())) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập đầy đủ các trường.');
-      return;
-    }
-    if (!isLogin) store.update(() => ({ user: { name: name.trim(), email: email.trim() } }));
-    nav.reset('home');
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [message, setMessage] = useState('');
+  const [recovery, setRecovery] = useState(null);
+  const submit = async () => {
+    if (busy) return;
+    const next = isLogin ? {
+      ...(!validEmail(email) ? { email: 'Nhập địa chỉ email hợp lệ.' } : {}),
+      ...(!pass ? { password: 'Nhập mật khẩu của bạn.' } : {}),
+    } : registrationErrors({ name, email, password: pass, confirm });
+    setErrors(next); setMessage('');
+    if (Object.keys(next).length) return;
+    setBusy(true);
+    try {
+      const result = isLogin
+        ? await store.loginAccount({ email, password: pass, remember })
+        : await store.registerAccount({ name, email, password: pass });
+      if (!result?.ok) { setMessage(result?.message ?? 'Chưa hoàn tất. Vui lòng thử lại.'); return; }
+      setPass(''); setConfirm('');
+      if (isLogin) nav.reset('home');
+      else setRecovery(result.recoveryCode);
+    } catch (error) { setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
+    finally { setBusy(false); }
+  };
+  const demo = async () => {
+    if (busy) return;
+    setBusy(true); setMessage('');
+    try { await store.enterDemo(); nav.reset('home'); }
+    catch { setMessage('Chưa mở được bản trải nghiệm. Vui lòng thử lại.'); }
+    finally { setBusy(false); }
   };
   return (
     <LinearGradient colors={[C.green, '#c1fd67']} style={{ flex: 1 }}>
       <StatusBar style="light" />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: z(40) }} keyboardShouldPersistTaps="handled">
-          <View style={s.card}>
-            <Txt s={36} w="700" c={C.green} center>{isLogin ? 'Đăng nhập' : 'Đăng ký'}</Txt>
-            <View style={s.tabs}>
-              <Tab title="Đăng nhập" active={isLogin} onPress={() => !isLogin && nav.replace('login')} />
-              <Tab title="Đăng ký" active={!isLogin} onPress={() => isLogin && nav.replace('register')} />
-            </View>
-            {!isLogin && <Field label="Tên" value={name} onChangeText={setName} />}
-            <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" />
-            <Field label="Mật khẩu" value={pass} onChangeText={setPass} secure={!show}
-              right={<Press label="Hiện mật khẩu" onPress={() => setShow(v => !v)}><Icon name={show ? 'eye-outline' : 'eye-off-outline'} size={20} color="#b3b3b3" /></Press>} />
-            {isLogin && (
-              <View style={s.row}>
-                <Press label="Ghi nhớ" onPress={() => setRemember(v => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: z(8) }}>
-                  <View style={s.switchTrack}><View style={[s.switchKnob, remember ? { right: 0, backgroundColor: C.lime } : { left: 0, backgroundColor: '#aaa' }]} /></View>
-                  <Txt s={12}>Nhớ</Txt>
-                </Press>
-                <Press label="Quên mật khẩu" onPress={() => Alert.alert('Quên mật khẩu', 'Liên kết đặt lại mật khẩu sẽ được gửi tới email của bạn.')}>
-                  <Txt s={12} c={C.text} style={{ textDecorationLine: 'underline' }}>Quên mật khẩu?</Txt>
-                </Press>
-              </View>
-            )}
-            <Press label={isLogin ? 'Đăng nhập' : 'Đăng ký'} onPress={submit} style={[s.primary, !isLogin && { marginTop: z(26) }]}>
-              <Txt s={16} c={C.white}>{isLogin ? 'Đăng nhập' : 'Đăng Ký'}</Txt>
-            </Press>
-            {isLogin && (
-              <>
-                <View style={s.orRow}>
-                  <View style={s.line} /><Txt s={12} c="#c3c3c3">Hoặc</Txt><View style={s.line} />
+      <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
+            <View style={s.card}>
+              {recovery ? <RecoveryCode code={recovery} onDone={() => nav.replace('login', { email: email.trim(), created: true })} /> : <>
+                <Txt s={34} w="700" c={C.green} center>{isLogin ? 'Đăng nhập' : 'Đăng ký'}</Txt>
+                <View style={s.tabs}>
+                  <Tab title="Đăng nhập" active={isLogin} disabled={busy} onPress={() => !isLogin && nav.replace('login')} />
+                  <Tab title="Đăng ký" active={!isLogin} disabled={busy} onPress={() => isLogin && nav.replace('register')} />
                 </View>
-                <Press label="Đăng nhập với Google" onPress={() => nav.reset('home')} style={s.google}>
-                  <Icon name="logo-google" size={18} color="#4285F4" />
-                  <Txt s={16} c="#141414">Đăng nhập với Google</Txt>
+                <Txt s={11} c="#648064" center style={{ marginTop: z(18) }}>Tài khoản lưu riêng trên thiết bị này</Txt>
+                {isLogin && nav.route.params?.created && <Notice text="Tạo tài khoản thành công. Bạn có thể đăng nhập ngay." success />}
+                {!isLogin && <Field label="Tên" value={name} onChangeText={setName} placeholder="Tên của bạn" error={errors.name} editable={!busy} autoCapitalize="words" />}
+                <Field label="Email" value={email} onChangeText={setEmail} placeholder="ban@example.com" keyboardType="email-address" error={errors.email} editable={!busy} />
+                <Field label="Mật khẩu" value={pass} onChangeText={setPass} placeholder={isLogin ? 'Nhập mật khẩu' : 'Ít nhất 8 ký tự, có chữ và số'} secure={!show} error={errors.password} editable={!busy}
+                  onSubmitEditing={isLogin ? submit : undefined} right={<Press label={show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} onPress={() => setShow(v => !v)} style={s.eye}><Icon name={show ? 'eye-outline' : 'eye-off-outline'} size={21} color="#718171" /></Press>} />
+                {!isLogin && <Field label="Nhập lại mật khẩu" value={confirm} onChangeText={setConfirm} placeholder="Nhập lại mật khẩu" secure={!show} error={errors.confirm} editable={!busy} onSubmitEditing={submit} />}
+                {isLogin && <View style={s.row}>
+                  <Press label="Ghi nhớ đăng nhập" onPress={() => setRemember(v => !v)} disabled={busy} style={{ flexDirection: 'row', alignItems: 'center', gap: z(7), minHeight: z(40) }}>
+                    <Icon name={remember ? 'checkbox' : 'square-outline'} size={20} color={C.lime} /><Txt s={12}>Ghi nhớ</Txt>
+                  </Press>
+                  <Press label="Quên mật khẩu" onPress={() => nav.go('forgotPassword', { email })} disabled={busy} style={{ paddingVertical: z(10) }}><Txt s={12} c={C.greenDark} style={{ textDecorationLine: 'underline' }}>Quên mật khẩu?</Txt></Press>
+                </View>}
+                {!!message && <Notice text={message} />}
+                <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy} onPress={submit} />
+                {isLogin && <>
+                  <View style={s.orRow}><View style={s.line} /><Txt s={12} c="#889688">Hoặc</Txt><View style={s.line} /></View>
+                  <Press label="Đăng nhập Google chưa được kết nối" disabled style={[s.google, { opacity: 0.55 }]}><Icon name="logo-google" size={18} color="#4285F4" /><Txt s={14}>Đăng nhập với Google</Txt></Press>
+                  <Txt s={10} c="#748174" center style={{ marginTop: z(6) }}>Google chưa được kết nối trong phiên bản này.</Txt>
+                  <Press label="Dùng thử giao diện" onPress={demo} disabled={busy} style={s.demo}><Icon name="leaf-outline" size={18} color={C.greenDark} /><Txt s={14} w="600" c={C.greenDark}>Dùng thử giao diện</Txt></Press>
+                </>}
+                <Press label={isLogin ? 'Mở đăng ký' : 'Mở đăng nhập'} onPress={() => nav.replace(isLogin ? 'register' : 'login')} disabled={busy} style={{ marginTop: z(20), alignSelf: 'center', paddingVertical: z(8) }}>
+                  <Txt s={12} center>{isLogin ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}<Txt s={12} w="600" c={C.greenDark}>{isLogin ? 'Đăng ký ngay' : 'Đăng nhập ngay'}</Txt></Txt>
                 </Press>
-              </>
-            )}
-            <Press label="Chuyển màn" onPress={() => nav.replace(isLogin ? 'register' : 'login')} style={{ marginTop: z(20), alignSelf: 'center' }}>
-              <Txt s={12} w="500">
-                {isLogin ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}
-                <Txt s={12} w="500" c={C.greenDark} style={{ textDecorationLine: 'underline' }}>{isLogin ? 'Đăng ký ngay.' : 'Đăng nhập ngay'}</Txt>
-              </Txt>
-            </Press>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+              </>}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </LinearGradient>
   );
 }
 
-function Tab({ title, active, onPress }) {
-  return (
-    <Press label={title} onPress={onPress} style={[s.tab, active ? { backgroundColor: C.lime } : { backgroundColor: C.white }]}>
-      <Txt s={12} w="500" c={active ? C.white : C.black}>{title}</Txt>
-    </Press>
-  );
+export function ForgotPassword() {
+  const nav = useNav();
+  const store = useStore();
+  const [email, setEmail] = useState(nav.route.params?.email ?? '');
+  const [code, setCode] = useState('');
+  const [pass, setPass] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [recovery, setRecovery] = useState(null);
+  const save = async () => {
+    if (busy) return;
+    if (!validEmail(email)) { setMessage('Nhập email tài khoản trên thiết bị này.'); return; }
+    if (!/^[A-Fa-f0-9\s-]{32,40}$/.test(code.trim())) { setMessage('Nhập đầy đủ mã khôi phục đã lưu khi đăng ký.'); return; }
+    const issue = passwordError(pass);
+    if (issue || pass !== confirm) { setMessage(issue || 'Mật khẩu nhập lại chưa khớp.'); return; }
+    setBusy(true); setMessage('');
+    try {
+      const result = await store.resetAccountPassword({ email, recoveryCode: code, password: pass });
+      if (!result?.ok) setMessage(result?.message ?? 'Không khôi phục được tài khoản.');
+      else { setPass(''); setConfirm(''); setCode(''); setRecovery(result.recoveryCode); }
+    } catch (error) { setMessage(error.message || 'Không lưu được mật khẩu mới.'); }
+    finally { setBusy(false); }
+  };
+  return <Screen nav={false}>
+    <WhiteHeader title="Khôi phục tài khoản" size={24} />
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={{ padding: z(28), paddingBottom: z(50) }} keyboardShouldPersistTaps="handled">
+        {recovery ? <RecoveryCode code={recovery} onDone={() => nav.reset('login', { email })} title="Đã đổi mật khẩu" /> : <>
+          <View style={s.illustration}><Icon name="key-outline" size={42} color={C.greenDark} /></View>
+          <Txt s={15} center style={{ marginBottom: z(8) }}>Dùng mã khôi phục bạn đã lưu khi tạo tài khoản.</Txt>
+          <Txt s={12} c="#6a786a" center>Phiên bản này lưu tài khoản trên thiết bị; không gửi email đặt lại mật khẩu.</Txt>
+          <Field label="Email" value={email} onChangeText={setEmail} placeholder="ban@example.com" keyboardType="email-address" editable={!busy} />
+          <Field label="Mã khôi phục" value={code} onChangeText={setCode} placeholder="XXXXXXXX-XXXXXXXX-…" autoCapitalize="characters" editable={!busy} />
+          <Field label="Mật khẩu mới" value={pass} onChangeText={setPass} secure={!show} editable={!busy} placeholder="Ít nhất 8 ký tự, có chữ và số" right={<Press label="Hiện hoặc ẩn mật khẩu" onPress={() => setShow(v => !v)} style={s.eye}><Icon name={show ? 'eye-outline' : 'eye-off-outline'} size={20} /></Press>} />
+          <Field label="Nhập lại mật khẩu" value={confirm} onChangeText={setConfirm} secure={!show} editable={!busy} placeholder="Nhập lại mật khẩu mới" onSubmitEditing={save} />
+          {!!message && <Notice text={message} />}
+          <Action title="Đặt lại mật khẩu" busy={busy} onPress={save} />
+          <Txt s={12} c="#738173" style={{ marginTop: z(20) }}>Nếu không còn mã khôi phục, bạn có thể tạo tài khoản mới. Dữ liệu tài khoản cũ không tự chuyển sang tài khoản mới.</Txt>
+        </>}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </Screen>;
 }
 
-function Field({ label, value, onChangeText, secure, right, keyboardType }) {
-  return (
-    <View style={{ marginTop: z(16) }}>
-      <Txt s={14} w="500" style={{ marginBottom: z(7) }}>{label}</Txt>
-      <View style={s.input}>
-        <TextInput value={value} onChangeText={onChangeText} placeholder="Value" placeholderTextColor={C.greyLight} secureTextEntry={secure}
-          autoCapitalize="none" keyboardType={keyboardType} style={{ flex: 1, fontSize: z(14), color: C.black }} />
-        {right}
-      </View>
+export function ChangePassword() {
+  const nav = useNav(); const store = useStore();
+  const [old, setOld] = useState(''); const [pass, setPass] = useState(''); const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [done, setDone] = useState(false);
+  const save = async () => {
+    if (busy) return;
+    const issue = passwordError(pass);
+    if (!old || issue || pass !== confirm) { setMessage(!old ? 'Nhập mật khẩu hiện tại.' : issue || 'Mật khẩu nhập lại chưa khớp.'); return; }
+    setBusy(true); setMessage('');
+    try { const result = await store.changePassword({ currentPassword: old, password: pass }); if (!result?.ok) setMessage(result?.message ?? 'Không đổi được mật khẩu.'); else { setOld(''); setPass(''); setConfirm(''); setDone(true); } }
+    catch (error) { setMessage(error.message || 'Không lưu được thay đổi.'); }
+    finally { setBusy(false); }
+  };
+  return <Screen nav={false}><WhiteHeader title="Thay đổi mật khẩu" size={25} /><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ padding: z(28) }} keyboardShouldPersistTaps="handled">
+    {!store.account ? <><Notice text="Tạo hoặc đăng nhập tài khoản trên thiết bị để sử dụng tính năng này." /><Action title="Đến đăng nhập" onPress={() => nav.reset('login')} /></> : done ? <><View style={s.illustration}><Icon name="checkmark-circle" size={48} color={C.green} /></View><Txt s={20} w="700" center>Đã đổi mật khẩu</Txt><Txt s={14} center style={{ marginTop: z(10) }}>Lần đăng nhập sau, hãy dùng mật khẩu mới.</Txt><Action title="Hoàn tất" onPress={nav.back} /></> : <>
+      <Field label="Mật khẩu hiện tại" value={old} onChangeText={setOld} secure placeholder="Nhập mật khẩu hiện tại" editable={!busy} />
+      <Field label="Mật khẩu mới" value={pass} onChangeText={setPass} secure placeholder="Ít nhất 8 ký tự, có chữ và số" editable={!busy} />
+      <Field label="Nhập lại mật khẩu mới" value={confirm} onChangeText={setConfirm} secure placeholder="Nhập lại mật khẩu mới" editable={!busy} onSubmitEditing={save} />
+      {!!message && <Notice text={message} />}<Action title="Lưu mật khẩu" onPress={save} busy={busy} />
+    </>}
+  </ScrollView></KeyboardAvoidingView></Screen>;
+}
+
+function RecoveryCode({ code, onDone, title = 'Tạo tài khoản thành công' }) {
+  const [saved, setSaved] = useState(false);
+  return <View>
+    <View style={s.illustration}><Icon name="shield-checkmark-outline" size={42} color={C.greenDark} /></View>
+    <Txt s={24} w="700" c={C.greenDark} center>{title}</Txt>
+    <Txt s={14} center style={{ marginTop: z(16) }}>Lưu mã dưới đây để lấy lại tài khoản nếu quên mật khẩu.</Txt>
+    <View style={s.code}><Txt s={15} w="700" selectable center style={{ letterSpacing: 1 }}>{code}</Txt></View>
+    <Txt s={12} c="#667466">Mã chỉ hiển thị ở bước này. Chạm giữ để sao chép và cất ở nơi riêng tư. Mã khôi phục cũ (nếu có) đã hết hiệu lực.</Txt>
+    <Press label="Tôi đã lưu mã khôi phục" onPress={() => setSaved(v => !v)} style={[s.row, { justifyContent: 'flex-start', gap: z(8) }]}><Icon name={saved ? 'checkbox' : 'square-outline'} size={22} color={C.green} /><Txt s={13}>Tôi đã lưu mã khôi phục</Txt></Press>
+    <Action title="Đến đăng nhập" onPress={onDone} disabled={!saved} />
+  </View>;
+}
+function Tab({ title, active, disabled, onPress }) { return <Press label={title} onPress={onPress} disabled={disabled} style={[s.tab, { backgroundColor: active ? C.lime : C.white }]}><Txt s={13} w="600" c={active ? C.white : C.black}>{title}</Txt></Press>; }
+function Notice({ text, success }) { return <View accessibilityRole="alert" style={[s.notice, success && { backgroundColor: '#eaf6e9', borderColor: '#b6dcae' }]}><Txt s={12} c={success ? '#285c2b' : '#ad2831'}>{text}</Txt></View>; }
+function Action({ title, onPress, busy, disabled }) { return <Press label={title} onPress={onPress} disabled={busy || disabled} style={[s.primary, (busy || disabled) && { opacity: 0.6 }]}>{busy ? <><ActivityIndicator color="#fff" size="small" /><Txt s={15} c="#fff">Đang xử lý…</Txt></> : <Txt s={16} w="600" c="#fff">{title}</Txt>}</Press>; }
+function Field({ label, value, onChangeText, secure, right, keyboardType, placeholder, error, editable = true, autoCapitalize = 'none', onSubmitEditing }) {
+  return <View style={{ marginTop: z(17) }}>
+    <Txt s={14} w="500" style={{ marginBottom: z(7) }}>{label}</Txt>
+    <View style={[s.input, error && { borderColor: '#c53d47' }]}>
+      <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#97a397" secureTextEntry={!!secure} autoCapitalize={autoCapitalize} autoCorrect={false} keyboardType={keyboardType} editable={editable} onSubmitEditing={onSubmitEditing} maxLength={label === 'Mã khôi phục' ? 40 : 256} style={{ flex: 1, minWidth: 0, fontSize: z(14), color: C.black, paddingVertical: z(10) }} />
+      {right}
     </View>
-  );
+    {!!error && <Txt s={11} c="#b3313b" style={{ marginTop: z(5) }}>{error}</Txt>}
+  </View>;
 }
-
 const s = StyleSheet.create({
-  card: { backgroundColor: C.white, borderRadius: z(40), paddingHorizontal: z(38), paddingTop: z(14), paddingBottom: z(26) },
-  tabs: { flexDirection: 'row', justifyContent: 'space-between', marginTop: z(14) },
-  tab: { width: z(99), height: z(35), borderRadius: z(30), alignItems: 'center', justifyContent: 'center', ...shadow(4, 4, 0.25) },
-  input: { flexDirection: 'row', alignItems: 'center', height: z(42), borderRadius: z(10), borderWidth: 1, borderColor: C.greyLight, paddingHorizontal: z(13) },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: z(26) },
-  switchTrack: { width: z(37), height: z(15), borderRadius: z(20), backgroundColor: '#d9d9d9' },
-  switchKnob: { position: 'absolute', width: z(21), height: z(15), borderRadius: z(20) },
-  primary: { marginTop: z(20), height: z(44), borderRadius: z(10), backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center' },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: z(10), marginTop: z(16) },
-  line: { flex: 1, height: 1, backgroundColor: C.black },
-  google: { marginTop: z(16), height: z(44), borderRadius: z(10), backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(10), ...shadow(4, 4, 0.25) },
+  container: { flexGrow: 1, justifyContent: 'center', padding: z(24), paddingVertical: z(32) },
+  card: { backgroundColor: C.white, borderRadius: z(36), paddingHorizontal: z(28), paddingTop: z(24), paddingBottom: z(20), width: '100%', maxWidth: z(440), alignSelf: 'center', ...shadow(5, 12, 0.14) },
+  tabs: { flexDirection: 'row', justifyContent: 'space-between', gap: z(16), marginTop: z(18) },
+  tab: { flex: 1, minHeight: z(38), borderRadius: z(30), alignItems: 'center', justifyContent: 'center', ...shadow(2, 5, 0.13) },
+  input: { flexDirection: 'row', alignItems: 'center', minHeight: z(46), borderRadius: z(10), borderWidth: 1, borderColor: '#cfdacf', paddingHorizontal: z(12), backgroundColor: '#fafdfa' },
+  eye: { padding: z(8), marginRight: z(-6) },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: z(12), minHeight: z(44) },
+  primary: { marginTop: z(20), minHeight: z(48), borderRadius: z(12), backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: z(10), paddingHorizontal: z(12) },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: z(10), marginTop: z(20) },
+  line: { flex: 1, height: 1, backgroundColor: '#dbe4db' },
+  google: { marginTop: z(15), height: z(44), borderRadius: z(10), backgroundColor: '#f2f5f2', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(10), borderWidth: 1, borderColor: '#dde5dd' },
+  demo: { marginTop: z(18), minHeight: z(42), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(7), borderWidth: 1, borderColor: '#d7e7cd', borderRadius: z(12) },
+  notice: { marginTop: z(14), borderRadius: z(10), padding: z(12), borderWidth: 1, borderColor: '#f0c5c8', backgroundColor: '#fff2f2' },
+  illustration: { alignItems: 'center', marginVertical: z(20) },
+  code: { backgroundColor: '#edf7e9', borderWidth: 1, borderStyle: 'dashed', borderColor: '#a0c99a', borderRadius: z(14), paddingVertical: z(22), paddingHorizontal: z(12), marginVertical: z(20) },
 });
