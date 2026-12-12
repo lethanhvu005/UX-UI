@@ -4,11 +4,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { ApiError, DEFAULT_MODEL, generateReply } from './gemini.mjs';
 import { createGoogleVerifier, googleConfigurationReady, GOOGLE_CLIENTS } from './google.mjs';
-import { recognizeScan, SCAN_BODY_LIMIT } from './scan.mjs';
+import { recognizeScan, normalizeScanResult, validateScan, SCAN_BODY_LIMIT } from './scan.mjs';
+import { createTrainedWastePredictor } from './localModel.mjs';
 import { createSocialService, isPublicSocialRoute, SOCIAL_MEDIA_BODY_LIMIT } from './social.mjs';
 
 export const BODY_LIMIT = 128 * 1024;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LOCAL_FALLBACK_CODES = new Set(['CONFIGURATION', 'KEY_MISSING', 'AUTH_FAILED', 'PERMISSION_DENIED', 'MODEL_NOT_FOUND', 'RATE_LIMITED', 'UPSTREAM_UNAVAILABLE', 'EMPTY_RESPONSE', 'BAD_RESPONSE', 'TIMEOUT']);
 
 export function localHost(hostname) {
   const host = String(hostname).toLowerCase().replace(/^\[|\]$/g, '');
@@ -73,7 +75,7 @@ async function readJson(req, { limit = BODY_LIMIT, timeoutMs = 15000, signal, li
   });
 }
 
-export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000, social = null, socialDbPath, socialLimitPerMinute = 240, socialAuthLimitPerMinute = 12 } = {}) {
+export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000, social = null, socialDbPath, socialLimitPerMinute = 240, socialAuthLimitPerMinute = 12, trainedPredictor = null } = {}) {
   const verifyGoogle = googleVerifier || createGoogleVerifier({ webClientId: googleWebClientId, iosClientId: googleIosClientId, timeoutMs: googleTimeoutMs });
   const ownsSocial = !social && !!socialDbPath;
   const socialService = social || (ownsSocial ? createSocialService({ dbPath: socialDbPath }) : null);
@@ -92,7 +94,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
       res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
       return res.end();
     }
-    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.5.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId), socialConfigured: !!socialService }, origin);
+    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.5.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId), socialConfigured: !!socialService, trainedModelConfigured: !!trainedPredictor }, origin);
     if (pathname.startsWith('/api/social/')) {
       if (!socialService) return send(res, 503, { error: { code: 'SOCIAL_UNAVAILABLE', message: 'Máy chủ chưa bật tài khoản và tin nhắn chung. Hãy cập nhật máy chủ GreenSteps.' } }, origin);
       if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: { code: 'INVALID_REQUEST', message: 'Phương thức chưa được hỗ trợ.' } }, origin);
@@ -141,11 +143,25 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
     try {
       const scanning = pathname === '/api/scan';
       const body = await readJson(req, { limit: scanning ? SCAN_BODY_LIMIT : BODY_LIMIT, timeoutMs: bodyTimeoutMs, signal: abort.signal, limitCode: scanning ? 'IMAGE_TOO_LARGE' : 'INVALID_REQUEST' });
-      let reply = pathname === '/api/auth/google'
+      let reply;
+      if (scanning) {
+        try {
+          reply = await recognizeScan(body, { apiKey, model, fetchImpl, timeoutMs: trainedPredictor ? Math.min(timeoutMs, 18000) : timeoutMs, signal: abort.signal });
+        } catch (primaryError) {
+          if (!trainedPredictor || !(primaryError instanceof ApiError) || !LOCAL_FALLBACK_CODES.has(primaryError.code) || abort.signal.aborted) throw primaryError;
+          try {
+            const validated = validateScan(body);
+            const prediction = await trainedPredictor.predict(validated, { signal: abort.signal, timeoutMs: 12000 });
+            if (abort.signal.aborted) throw primaryError;
+            reply = { requestId: validated.requestId, provider: 'trained-model', model: 'greensteps-mobilenetv3small-v1', result: normalizeScanResult(prediction) };
+          } catch {
+            // Never hide the original upstream error behind Python diagnostics.
+            throw primaryError;
+          }
+        }
+      } else reply = pathname === '/api/auth/google'
         ? await verifyGoogle(body, { signal: abort.signal })
-        : scanning
-          ? await recognizeScan(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal })
-          : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
+        : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
       if (abort.signal.aborted) return;
       if (pathname === '/api/auth/google' && socialService) reply = { ...reply, social: socialService.googleSession(reply.user, abort.signal) };
       send(res, 200, reply, origin);
@@ -173,7 +189,9 @@ export async function startGateway({ env = process.env } = {}) {
   if (existsSync(path.join(root, '.env.local'))) process.loadEnvFile(path.join(root, '.env.local'));
   const port = Number(env.API_PORT || 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('API_PORT phải là số từ 1 đến 65535.');
-  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), socialDbPath: env.SOCIAL_DB_PATH || path.join(root, 'server', 'data', 'social.sqlite') });
+  const trainedPredictor = createTrainedWastePredictor({ modelPath: env.GREENSTEPS_TRAINED_MODEL_PATH || path.join(root, 'server', 'trained_model', 'model.keras'), python: env.GREENSTEPS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3') });
+  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), socialDbPath: env.SOCIAL_DB_PATH || path.join(root, 'server', 'data', 'social.sqlite'), trainedPredictor });
+  if (trainedPredictor) server.once('close', () => trainedPredictor.close());
   try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.API_HOST || '0.0.0.0', resolve); }); }
   catch (error) { server.close(); throw error; }
   return { server, port, configured: !!env.GEMINI_API_KEY?.trim(), model: env.GEMINI_MODEL || DEFAULT_MODEL };
