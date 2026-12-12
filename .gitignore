@@ -15,3 +15,9 @@ dist-*/
 GreenSteps_Gemini.env
 qa-output/
 .env.local
+
+# Shared account/chat database, including SQLite journals and media blobs.
+server/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

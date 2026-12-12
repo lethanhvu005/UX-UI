@@ -1,6 +1,8 @@
-# Trạng thái triển khai GreenSteps 1.4.1 — 12/12/2026
+# Trạng thái triển khai GreenSteps 1.5.0 — 12/12/2026
 
 ## Kết quả bản cập nhật
+
+Bản **1.5.0** thêm lưu ý xử lý theo vật liệu, sửa khung chat tránh bàn phím và triển khai đăng ký/đăng nhập cùng tin nhắn giữa các tài khoản trên một máy chủ. Tài khoản, tin nhắn, tệp và trạng thái đọc lưu bằng SQLite phía Node. Danh sách bạn bè mới lấy tài khoản đã đăng ký; hội thoại mẫu/cũ giữ trong lối mở riêng. Điểm, lượt quét và bài viết cộng đồng vẫn thuộc hồ sơ từng thiết bị.
 
 Bản **1.4.1** rút gọn kết quả quét còn **Tên vật** và **Loại rác**, bỏ nhãn nhà cung cấp/model cùng các phần giải thích dài và nhập khối lượng khỏi luồng quét. Nhãn, lời chào và lỗi cố định của RecycleBot cũng dùng tên chung. Giữ xử lý nhận diện, hủy/thử lại, sửa loại vật liệu, lưu lịch sử và cộng điểm; không thay metadata kỹ thuật/API hoặc nội dung người dùng đã viết.
 
@@ -9,6 +11,7 @@ Bản 1.4.0 bổ sung **nhận diện ảnh rác qua Gemini**, chuẩn bị đi�
 Các phần đối chiếu thiết kế gần nhất là icon thùng từ tài nguyên Figma gốc và nút quét giữa từ ảnh người dùng gửi. **Chưa nghiệm thu 100% tất cả frame/pixel của toàn bộ Figma.**
 
 - Chạy/cập nhật app: [README](README.md).
+- Tài khoản dùng chung, tin nhắn và sao lưu: [Hướng dẫn tin nhắn](docs/TAI_KHOAN_VA_TIN_NHAN.md).
 - Nhận diện ảnh và điểm tích hợp model: [Hướng dẫn Gemini](docs/NHAN_DIEN_RAC_GEMINI.md).
 - Google trên iPhone: [Hướng dẫn Google iOS](docs/GOOGLE_DANG_NHAP_IOS.md).
 - Bản đồ: [Thùng rác trên bản đồ](docs/THUNG_RAC_TREN_BAN_DO.md).
@@ -22,7 +25,7 @@ Các phần đối chiếu thiết kế gần nhất là icon thùng từ tài n
 | Quét | Người dùng bấm **Quét nhận diện**, app xử lý ảnh và gọi gateway; có trạng thái chờ, dừng nhận diện, đổi ảnh, chụp lại và chọn thủ công. |
 | Xử lý ảnh | Giới hạn cạnh 1600 px, mã hóa lại thành JPEG tối đa 3 MiB; giữ ảnh gốc cho preview/lịch sử. Không chuyển URI/EXIF nguồn vào yêu cầu API. |
 | Gemini | `/api/scan` dùng khóa riêng phía Node, model mặc định `gemini-3.5-flash-lite`, inline image và JSON schema. Kiểm tra độc lập định dạng ảnh và cấu trúc kết quả. |
-| Kết quả | Chỉ hiển thị tên vật và loại rác. Giữ nút sửa vật liệu và xác nhận; không hiển thị model/nhà cung cấp, lý do, hướng dẫn dài hoặc ô nhập khối lượng. Metadata nguồn vẫn được lưu nội bộ, khối lượng của lịch sử cũ không bị xóa. |
+| Kết quả | Tên vật, loại rác và lưu ý ngắn về tách/chuẩn bị vật liệu. Sửa vật liệu sẽ đổi lưu ý và bỏ cảnh báo dành cho kết quả cũ. Giữ nút xác nhận; không hiển thị model/nhà cung cấp, lý do nhận diện hoặc ô nhập khối lượng. Metadata nguồn vẫn lưu nội bộ, khối lượng lịch sử cũ không bị xóa. |
 | Ảnh chưa rõ/ngoài nhóm | Giữ `uncertain`, `not_waste` hoặc `unknown`; không ép vào vật liệu cụ thể. Có chụp lại/chọn thủ công. |
 | Ưu tiên | Mọi kết quả Gemini hợp lệ được giữ, kể cả “chưa chắc” hoặc “không có rác”. Mô hình dự phòng không ghi đè và không được gọi trong trường hợp này. |
 | Model được train sau | Có `registerTrainedWasteModel({ id, predict })`; chỉ gọi model thực sự đã đăng ký khi Gemini gặp lỗi thuộc nhóm được phép dự phòng. **Chưa có file model/runtime local thực tế trong bản bàn giao.** |
@@ -52,12 +55,35 @@ Expo xác nhận thư viện Google Sign-In dùng native code cần development 
 
 - Lượt quét đã xác nhận, lịch sử, điểm tích lũy, số dư điểm và thống kê lấy từ hồ sơ đang dùng. Android/iOS lưu SQLite, web lưu IndexedDB; chưa đồng bộ cloud.
 - Bảng xếp hạng có hồ sơ hiện tại và bốn người minh họa **Nhật Quang, Ka Bun, Bá Thiện, Chí Phước**. Điểm của hồ sơ hiện tại dùng tổng điểm tích lũy thật trên thiết bị; điểm của bốn người mẫu là số minh họa. `vule` là danh tính mặc định của hồ sơ trải nghiệm, không được dùng thay tên một tài khoản thật đã đăng nhập.
-- Tiểu sử, bài viết/hội thoại mẫu và avatar minh họa là dữ liệu giao diện. Bài viết và tin nhắn người dùng tạo vẫn lưu cục bộ; chưa có gửi giữa điện thoại của các thành viên.
+- Tiểu sử, bài viết/hội thoại mẫu và avatar minh họa là dữ liệu giao diện. Bài viết vẫn lưu cục bộ. Tin nhắn mới giữa tài khoản đăng ký được gửi/lưu trên máy chủ chung; hội thoại cũ không tự gửi lên server.
 - Tài khoản local giữ kiểm tra email/mật khẩu, PBKDF2/salt, khôi phục và PIN. Tài khoản Google tách theo `sub`, không tự gộp theo email; mật khẩu do Google quản lý, PIN local chưa bật cho Google.
 - Giữ ba trò chơi, quy tắc cộng điểm, phần thưởng minh họa, hoạt động, sổ tay, tin tức, thông báo cục bộ, ảnh và ghi âm. Trò chơi chưa có multiplayer qua mạng; phiếu quà chưa kết nối nhà cung cấp thật.
 - Giữ icon thùng Figma và nút quét trắng/khung đen với đường lõm, khoảng đệm safe area cho thẻ và nút chỉ đường.
 
-## 4. Kiểm chứng bản sửa giao diện 1.4.1
+## 4. Tài khoản và tin nhắn bản 1.5.0
+
+- Server cung cấp đăng ký/đăng nhập, khôi phục bằng mã, đổi mật khẩu, sửa tên/avatar, phiên có hạn và thu hồi. Mật khẩu/mã khôi phục được băm; server chỉ lưu hash bearer, không lưu token gốc.
+- Người gửi lấy từ phiên đã xác thực. Tải hội thoại/tệp cần là người tham gia; không có URL tệp công khai. Gửi lại cùng mã không tạo bản sao.
+- Có tìm tên không dấu/email đầy đủ, danh sách hội thoại, số chưa đọc, lịch sử phân trang, văn bản/ảnh/ghi âm, trạng thái gửi/đọc và lưu nháp theo tài khoản/người nhận/máy chủ.
+- Poll khi foreground; dừng khi rời màn hình hoặc đổi phiên. Tin đã đọc dựa trên xác nhận của thiết bị người nhận, không tạo phản hồi hay trạng thái online giả.
+- Token thiết bị lưu bằng SecureStore trên native, bộ nhớ theo origin trên web; không đưa vào public store/profile. Tài khoản cũ chỉ liên kết sau khi kiểm tra mật khẩu, không ghi đè tài khoản server trùng email.
+- Khung chat bù safe area và dùng `KeyboardAvoidingView` cho iOS/Android, Android dùng resize. Web theo dõi visual viewport; ô nhập nhiều dòng có giới hạn chiều cao.
+- DB mặc định `server/data/social.sqlite`, cấu hình qua `SOCIAL_DB_PATH`. Ảnh tối đa 3 MiB, ghi âm tối đa 6 MiB/120 giây theo metadata; tổng tệp 100 MiB/tài khoản. Server giữ dữ liệu khi khởi động lại; không tự chuyển sang bộ nhớ tạm nếu mở DB lỗi.
+
+### Kiểm chứng bản 1.5.0
+
+- `npm test` đạt **144 Node tests** cùng các kiểm tra cú pháp, native import, database, trò chơi và xác thực. Sau lỗi ghi âm được phát hiện bằng browser, bổ sung 2 bài kiểm tra MIME audio; chạy lại nhóm HTTP/media client và cursor đạt **14/14**, gồm cả 2 bài mới.
+- Kiểm tra cú pháp nguồn cuối đạt **63 tệp**. Xuất bundle **Android, iOS và web thành công** từ source cuối. `expo install --check` ở chế độ offline khớp manifest SDK đã cài; không coi đó là kiểm tra phiên bản mới nhất qua mạng.
+- Backend social có 12 nhóm kiểm tra: hai tài khoản/người thứ ba, giả mạo sender, retry đồng thời, lịch sử/đã đọc, quyền tải media, khôi phục và đổi mật khẩu, Google tách danh tính, hủy, persistence sau mở lại DB, token đã băm/hết hạn, CORS/giới hạn request.
+- Client/store kiểm tra bằng hai StoreProvider độc lập và backend SQLite: giữ điểm **264**, avatar, lịch sử và PIN khi liên kết tài khoản cũ; không ghi đè mật khẩu server; hủy/đổi tài khoản; thu hồi bearer mới khi lưu thất bại; vẫn trả mã khôi phục mới khi server đã đổi nhưng DB thiết bị lỗi.
+- Chromium **375 × 667**, hai browser context riêng với API HTTP và SQLite thật: đăng ký/đăng nhập, directory, số chưa đọc, văn bản hai chiều, tin gửi xen giữa GET và ACK, xác nhận đã đọc, gửi/nhận/xem ảnh, lưu bản nháp, ghi âm/gửi/tải/phát âm thanh, phản hồi bị mất sau commit không tạo tin trùng, ghi nhớ phiên và lịch sử sau reload. Không có JavaScript exception trong lượt cuối.
+- Kiểm tra ghi âm trên browser dùng micro giả của Chromium để tạo bản ghi thật trong pipeline; không thay bằng dữ liệu hội thoại giả và không coi là nghiệm thu micro iPhone/Android.
+- Ô nhập bốn dòng nằm trọn trong vùng **375 × 360** và visual viewport cao 360 px; đã xem screenshot để xác nhận không còn cắt dòng đầu. Đây là kiểm tra bố cục trình duyệt, **chưa phải bàn phím iOS/Android vật lý**.
+- Kết quả quét kiểm tra bằng phản hồi cố định: lưu ý ngắn, không có nhãn nhà cung cấp/model; đổi nhựa sang hữu cơ đổi lưu ý và bỏ cảnh báo cũ; xác nhận cộng **5 điểm đúng một lần**. Không gọi lại API nhận diện thật trong bản cập nhật này.
+- Đã quét các file nguồn dự kiến đưa vào Git và bundle: không chứa khóa API riêng. Cơ sở dữ liệu, phiên và `.env.local` không đưa vào bản commit.
+
+
+### Kiểm chứng bản sửa giao diện 1.4.1 trước đó
 
 - Kiểm tra cú pháp đạt cho 54 file nguồn; xuất web thành công.
 - 40 kiểm tra liên quan về điểm, client/server nhận diện và client/gateway trò chuyện đã đạt. Kiểm tra health được cập nhật theo phiên bản 1.4.1 và chạy lại nhóm server đạt 8/8.
@@ -92,5 +118,5 @@ Camera, quyền ảnh và các hành vi native trên iPhone thật, cũng như c
 - Camera, quyền ảnh, GPS, micro, lifecycle native và thông báo nền cần kiểm tra trên thiết bị thật. Export JavaScript/Hermes bundle không phải APK/IPA đã ký.
 - Chưa tạo IPA hoặc đăng nhập Apple Developer; cần cài development build iOS và nghiệm thu consent/redirect Google thật bằng tài khoản/thiết bị người dùng.
 - Nguồn Overpass từng từ chối IP môi trường kiểm tra; không đổi host để vượt chặn. Tốc độ và dữ liệu OSM thực tế phụ thuộc mạng/khu vực/dịch vụ; lớp địa điểm minh họa không thay thế kết quả OSM.
-- Gateway là máy chủ phát triển, có kiểm tra dữ liệu, CORS và giới hạn lượt gọi; chưa có hệ thống session/cloud bảo vệ toàn bộ API hoặc đồng bộ dữ liệu cộng đồng. Triển khai công khai cần gateway HTTPS và lớp xác thực phù hợp.
+- Gateway chạy được trong LAN với phiên và phân quyền cho API tài khoản/tin nhắn. Chưa triển khai dịch vụ Internet, thông báo đẩy, nhóm chat, thoại/video trực tiếp hay đồng bộ toàn bộ hồ sơ/điểm. Dùng ngoài LAN cần gateway HTTPS chung, lưu trữ bền và cấu hình vận hành phù hợp; API nhận diện/bot giữ cơ chế bản trước.
 - Khóa Gemini tiếp tục đọc từ `.env.local` riêng phía máy chủ, không nằm trong GitHub hay app bundle. Cấu hình đã điền trước vẫn dùng được; cập nhật bằng `npm ci` rồi `npm start -- --clear` theo [README](README.md).

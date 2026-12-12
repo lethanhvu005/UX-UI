@@ -4,8 +4,11 @@ import { loadAppState, saveAppState } from './database';
 import { createProfile, mergeProfile, migrateEnvelope } from './data/state';
 import { GIFTS } from './data/content';
 import { checkIn, claimReward, redeem, saveScan } from './services/progress';
-import { createAccount, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, findLocalAccount, googleAccountId, createGoogleAccount } from './services/auth';
+import { createAccount, syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
 import { signInWithGoogle, signOutGoogle } from './services/googleSignIn';
+import { isSocialOfflineError, normalizeSocialAuth, publicSocialAvatar, SocialClientError } from './services/social';
+import { socialAuthRequest, socialGatewayUrl, socialSessionVault } from './services/socialRuntime';
+import { useSocialConnection } from './services/useSocialConnection';
 
 const NavContext = createContext(null);
 export const useNav = () => useContext(NavContext);
@@ -146,50 +149,122 @@ export function StoreProvider({ children }) {
     catch (error) { return { ok: false, code: error.code, cancelled: error.code === 'CANCELLED', message: error.message || 'Không hoàn tất được yêu cầu. Hãy thử lại.' }; }
     finally { authBusy.current = false; }
   }, []);
+  const authGuard = input => {
+    const requestedEpoch = epoch.current;
+    return () => { if (!mounted.current || requestedEpoch !== epoch.current || input?.signal?.aborted) throw new SocialClientError('CANCELLED'); };
+  };
+  const revokeSocial = async server => {
+    if (!server?.session) return;
+    const token = await socialSessionVault.load(server.session);
+    await socialSessionVault.clear(server.session);
+    if (token) await socialAuthRequest('logout', {}, { baseUrl: token.baseUrl, token: token.token, timeoutMs: 3000 }).catch(() => {});
+  };
+  const discardSocial = remote => remote?.session ? socialAuthRequest('logout', {}, { baseUrl: remote.session.baseUrl, token: remote.session.token, timeoutMs: 3000 }).catch(() => {}) : Promise.resolve();
+  const checkRemote = (remote, assertCurrent) => { try { assertCurrent(); } catch (error) { void discardSocial(remote); throw error; } };
+  const bindSocial = async (account, remote, assertCurrent) => {
+    let binding;
+    try {
+      binding = await socialSessionVault.save(remote); assertCurrent();
+      return { ...account, server: { baseUrl: remote.session.baseUrl, account: remote.account, session: binding } };
+    } catch (error) { if (binding) await socialSessionVault.clear(binding); void discardSocial(remote); throw error; }
+  };
+  const localForGateway = email => {
+    let baseUrl; try { baseUrl = socialGatewayUrl(); } catch {}
+    const matches = Object.values(ref.current.accounts).filter(a => accountProvider(a) === 'local' && a.email === normalizeEmail(email));
+    return matches.find(a => a.server?.baseUrl === baseUrl) || matches.find(a => !a.server);
+  };
   const registerAccount = useCallback(input => withAuth(async () => {
-    if (findLocalAccount(ref.current.accounts, input.email)) throw new Error('Email này đã có tài khoản bằng mật khẩu trên thiết bị. Hãy đăng nhập.');
-    const { account, recoveryCode } = await createAccount(input);
+    if (localForGateway(input.email)) throw new Error('Email này đã có tài khoản bằng mật khẩu trên thiết bị. Hãy đăng nhập.');
+    const assertCurrent = authGuard(input);
+    const { account: draft, recoveryCode } = await createAccount(input);
+    assertCurrent();
+    const remote = await socialAuthRequest('register', { name: draft.name, email: draft.email, password: input.password, recoveryVerifier: draft.recovery }, { signal: input.signal });
+    // Registration still shows the recovery code before opening the login form.
+    // Do not retain an unused server bearer while no account is signed in.
+    const account = { ...draft, id: serverAccountId(remote.session.baseUrl, remote.account.id), server: { baseUrl: remote.session.baseUrl, account: remote.account } };
     const env = ref.current;
-    await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: account }, profiles: { ...env.profiles, [account.id]: createProfile(account) } });
-    return { ok: true, account: publicAccount(account), recoveryCode };
+    let notice = '';
+    try { await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: account }, profiles: { ...env.profiles, [account.id]: createProfile(account) } }, assertCurrent); }
+    catch (error) { assertCurrent(); notice = 'Tài khoản đã được tạo trên máy chủ. Chưa lưu được hồ sơ trên thiết bị; hãy lưu mã khôi phục rồi đăng nhập lại.'; }
+    finally { void discardSocial(remote); }
+    return { ok: true, account: publicAccount(account), recoveryCode, notice };
   }), [withAuth, commitAuth]);
   const loginAccount = useCallback(input => withAuth(async () => {
+    const assertCurrent = authGuard(input);
     const email = normalizeEmail(input.email);
     const rate = attempts.current[email];
     if (rate?.until > Date.now()) throw new Error('Bạn nhập sai nhiều lần. Vui lòng thử lại sau một phút.');
-    const account = findLocalAccount(ref.current.accounts, email);
-    if (!account || !await verifyPassword(account, input.password)) {
-      const count = (rate?.count ?? 0) + 1; attempts.current[email] = { count, until: count >= 5 ? Date.now() + 60000 : 0 };
-      throw new Error('Email hoặc mật khẩu chưa đúng. Tài khoản được lưu riêng trên thiết bị này.');
+    const local = localForGateway(email);
+    const legacy = local && !local.server;
+    let localProof = false, remote, offline = false;
+    if (legacy) { localProof = await verifyPassword(local, input.password); assertCurrent(); }
+    try {
+      try { remote = await socialAuthRequest('login', { email, password: input.password }, { signal: input.signal }); }
+      catch (error) {
+        if (legacy && localProof && error.code === 'INVALID_CREDENTIALS') {
+          remote = await socialAuthRequest('register', { name: ref.current.profiles[local.id]?.user?.name || local.name, email, password: input.password, recoveryVerifier: local.recovery }, { signal: input.signal });
+        } else throw error;
+      }
+    } catch (error) {
+      assertCurrent();
+      if (legacy && localProof && isSocialOfflineError(error)) offline = true;
+      else {
+        if (error.code === 'INVALID_CREDENTIALS') { const count = (rate?.count ?? 0) + 1; attempts.current[email] = { count, until: count >= 5 ? Date.now() + 60000 : 0 }; }
+        throw error;
+      }
     }
+    let committed = false;
+    try {
+    checkRemote(remote, assertCurrent);
+    let existing = offline ? local : Object.values(ref.current.accounts).find(a => accountProvider(a) === 'local' && a.server?.baseUrl === remote.session.baseUrl && a.server?.account?.id === remote.account.id);
+    if (!existing && legacy && localProof) existing = local;
+    let account = offline ? local : await syncServerAccount(remote.account, input.password, existing, { baseUrl: remote.session.baseUrl });
+    checkRemote(remote, assertCurrent);
+    if (remote) account = await bindSocial(account, remote, assertCurrent);
     delete attempts.current[email];
     const signed = { ...account, loginHistory: [{ at: new Date().toISOString(), platform: Platform.OS, provider: 'local' }, ...(account.loginHistory ?? [])].slice(0, 50) };
-    await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [account.id]: signed }, activeAccountId: account.id, rememberSession: !!input.remember, hasOnboarded: true });
-    epoch.current++; session.current = 'account'; setSessionKind('account'); setLocked(false);
-    return { ok: true, account: publicAccount(signed) };
+    const env = ref.current;
+    const previous = env.profiles[account.id];
+    const profile = previous || { ...createProfile(account), user: { ...createProfile(account).user, avatar: remote?.account.avatar || 'av_nonla_big' } };
+    try {
+      await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: signed }, profiles: { ...env.profiles, [account.id]: profile }, activeAccountId: account.id, rememberSession: !!input.remember, hasOnboarded: true }, assertCurrent, () => {
+        epoch.current++; session.current = 'account'; setSessionKind('account'); setLocked(false);
+      });
+    } catch (error) { if (remote) await revokeSocial(account.server); throw error; }
+    committed = true;
+    if (remote && existing?.server?.session) void revokeSocial(existing.server);
+    return { ok: true, account: publicAccount(signed), offline };
+    } finally { if (remote && !committed) void discardSocial(remote); }
   }), [withAuth, commitAuth]);
   const loginGoogle = useCallback((input = {}) => withAuth(async () => {
     const requestedEpoch = epoch.current;
     const assertCurrent = () => {
-      if (epoch.current !== requestedEpoch || input.signal?.aborted) {
+      if (!mounted.current || epoch.current !== requestedEpoch || input.signal?.aborted) {
         const error = new Error('Đã dừng đăng nhập Google vì phiên làm việc đã thay đổi.'); error.code = 'CANCELLED'; throw error;
       }
     };
     const identity = await signInWithGoogle({ signal: input.signal });
-    assertCurrent();
+    let committed = false;
+    try {
+    checkRemote(identity.social, assertCurrent);
     const env = ref.current;
     const id = googleAccountId(identity.sub);
-    const account = createGoogleAccount(identity, env.accounts[id], { platform: Platform.OS });
+    let account = createGoogleAccount(identity, env.accounts[id], { platform: Platform.OS });
+    if (identity.social) account = await bindSocial(account, normalizeSocialAuth(identity.social, { baseUrl: identity.social.session.baseUrl || socialGatewayUrl() }), assertCurrent);
     const previous = env.profiles[id];
     const profile = previous || createProfile(account);
     // Provider identity and verified email can change at Google; user-edited
     // name/avatar and all private GreenSteps history remain on their own profile.
     const nextProfile = { ...profile, user: { ...profile.user, id, email: account.email,
       ...(previous ? {} : { name: account.name, avatar: identity.picture || profile.user.avatar, birth: '', country: '' }) } };
-    await commitAuth({ ...env, accounts: { ...env.accounts, [id]: account }, profiles: { ...env.profiles, [id]: nextProfile }, activeAccountId: id, rememberSession: input.remember !== false, hasOnboarded: true }, assertCurrent, () => {
-      epoch.current++; session.current = 'account'; setSessionKind('account'); setLocked(false);
-    });
+    try { await commitAuth({ ...env, accounts: { ...env.accounts, [id]: account }, profiles: { ...env.profiles, [id]: nextProfile }, activeAccountId: id, rememberSession: input.remember !== false, hasOnboarded: true }, assertCurrent, () => {
+        epoch.current++; session.current = 'account'; setSessionKind('account'); setLocked(false);
+      });
+    } catch (error) { if (account.server) await revokeSocial(account.server); throw error; }
+    committed = true;
+    if (identity.social && env.accounts[id]?.server?.session) void revokeSocial(env.accounts[id].server);
     return { ok: true, account: publicAccount(account) };
+    } finally { if (identity.social && !committed) void discardSocial(identity.social); }
   }), [withAuth, commitAuth]);
   const enterDemo = useCallback(async () => {
     epoch.current++; session.current = 'demo'; setSessionKind('demo'); setLocked(false);
@@ -197,35 +272,77 @@ export function StoreProvider({ children }) {
     return { ok: true };
   }, [commit]);
   const logout = useCallback(async () => {
-    const google = accountProvider(ref.current.accounts[ref.current.activeAccountId]) === 'google';
+    const account = ref.current.accounts[ref.current.activeAccountId];
+    const google = accountProvider(account) === 'google';
     epoch.current++; session.current = null; setSessionKind(null); setLocked(false);
     const logoutEpoch = epoch.current;
     const cleanup = google ? signOutGoogle({ isCurrent: () => epoch.current === logoutEpoch }) : Promise.resolve();
-    await commit({ ...ref.current, activeAccountId: null, rememberSession: false }).catch(() => {});
-    await cleanup;
+    const env = ref.current;
+    const accounts = account?.server?.session ? { ...env.accounts, [account.id]: { ...account, server: { ...account.server, session: undefined } } } : env.accounts;
+    await commit({ ...env, accounts, activeAccountId: null, rememberSession: false }).catch(() => {});
+    await Promise.all([cleanup, revokeSocial(account?.server)]);
     return { ok: true };
   }, [commit]);
   const resetAccountPassword = useCallback(input => withAuth(async () => {
-    const account = findLocalAccount(ref.current.accounts, input.email);
-    if (!account && Object.values(ref.current.accounts).some(a => accountProvider(a) === 'google' && a.email === normalizeEmail(input.email))) throw new Error('Tài khoản này đăng nhập bằng Google. Hãy khôi phục mật khẩu trong tài khoản Google của bạn.');
-    const { account: changed, recoveryCode } = await recoverAccount(account, input.recoveryCode, input.password);
-    await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } });
-    return { ok: true, recoveryCode };
+    const assertCurrent = authGuard(input);
+    const account = localForGateway(input.email);
+    let changed, recoveryCode, recoveredOnServer = false, notice = '';
+    if (account && !account.server) ({ account: changed, recoveryCode } = await recoverAccount(account, input.recoveryCode, input.password));
+    else {
+      const remote = await socialAuthRequest('recover', { email: normalizeEmail(input.email), recoveryCode: input.recoveryCode, password: input.password }, { signal: input.signal });
+      recoveredOnServer = true;
+      assertCurrent();
+      const baseUrl = socialGatewayUrl();
+      const existing = account?.server?.baseUrl === baseUrl && account?.server?.account?.id === remote.account.id ? account : null;
+      changed = { ...await syncServerAccount(remote.account, input.password, existing, { baseUrl }), passcode: null, server: { baseUrl, account: remote.account } };
+      recoveryCode = remote.recoveryCode;
+    }
+    assertCurrent();
+    try { await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } }, assertCurrent); }
+    catch (error) { assertCurrent(); if (!recoveredOnServer) throw error; notice = 'Mật khẩu đã đổi trên máy chủ. Chưa lưu được trên thiết bị; lưu mã khôi phục mới rồi đăng nhập lại.'; }
+    if (account?.server?.session) void revokeSocial(account.server);
+    return { ok: true, recoveryCode, notice };
   }), [commitAuth, withAuth]);
   const changePassword = useCallback(input => withAuth(async () => {
+    const assertCurrent = authGuard(input);
     const account = ref.current.accounts[ref.current.activeAccountId];
-    const changed = await changeAccountPassword(account, input.currentPassword, input.password);
-    await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } });
+    let changed, remote, committed = false;
+    try {
+    if (account?.server) {
+      const token = await socialSessionVault.load(account.server.session); if (!token || token.baseUrl !== socialGatewayUrl()) throw new SocialClientError('AUTH_REQUIRED');
+      remote = await socialAuthRequest('password', { currentPassword: input.currentPassword, password: input.password }, { baseUrl: token.baseUrl, token: token.token, signal: input.signal });
+      checkRemote(remote, assertCurrent); changed = await bindSocial(await syncServerAccount(remote.account, input.password, account), remote, assertCurrent);
+    } else changed = await changeAccountPassword(account, input.currentPassword, input.password);
+    try { await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } }, assertCurrent); }
+    catch (error) { if (changed?.server?.session && changed.server.session.key !== account?.server?.session?.key) await revokeSocial(changed.server); throw error; }
+    committed = true;
+    if (account?.server?.session) void revokeSocial(account.server);
     return { ok: true };
+    } catch (error) {
+      assertCurrent();
+      if (remote) throw new Error('Mật khẩu đã đổi trên máy chủ nhưng chưa lưu được phiên mới. Hãy đăng xuất rồi đăng nhập bằng mật khẩu mới.');
+      throw error;
+    } finally { if (remote && !committed) void discardSocial(remote); }
   }), [commitAuth, withAuth]);
   const updateProfile = useCallback(input => withAuth(async () => {
+    const assertCurrent = authGuard(input);
     const name = String(input.name ?? '').trim(); const email = normalizeEmail(input.email);
     if (!name || name.length > 60 || (!validEmail(email) && !(session.current === 'demo' && email === ''))) throw new Error('Kiểm tra lại tên và email của bạn.');
     const env = ref.current; const account = env.accounts[env.activeAccountId];
     if (account && email !== account.email) throw new Error('Email đăng nhập được giữ nguyên. Bạn có thể sửa tên, ảnh và thông tin khác.');
     const safe = { ...input, name, email }; delete safe.pass; delete safe.password; delete safe.id;
     const profile = { ...currentProfile(), user: { ...currentProfile().user, ...safe } };
-    if (session.current === 'account') await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: { ...account, name } }, profiles: { ...env.profiles, [account.id]: profile } });
+    if (session.current === 'account') {
+      let server = account.server;
+      if (server?.session) {
+        const token = await socialSessionVault.load(server.session);
+        if (!token || token.baseUrl !== socialGatewayUrl()) throw new SocialClientError('AUTH_REQUIRED');
+        const publicAvatar = publicSocialAvatar(safe.avatar);
+        const remote = await socialAuthRequest('profile', { name, ...(publicAvatar === safe.avatar ? { avatar: publicAvatar } : {}) }, { baseUrl: token.baseUrl, token: token.token });
+        assertCurrent(); server = { ...server, account: remote.account };
+      }
+      await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: { ...account, name, ...(server ? { server } : {}) } }, profiles: { ...env.profiles, [account.id]: profile } }, assertCurrent);
+    }
     else await commitAuth({ ...env, guest: profile });
     return { ok: true };
   }), [commitAuth, withAuth, currentProfile]);
@@ -244,11 +361,12 @@ export function StoreProvider({ children }) {
   }), [withAuth]);
   const finishOnboarding = useCallback(() => { commit({ ...ref.current, hasOnboarded: true }).catch(() => {}); }, [commit]);
   const profile = sessionKind === 'account' ? envelope.profiles[envelope.activeAccountId] ?? createProfile(envelope.accounts[envelope.activeAccountId]) : envelope.guest;
+  const social = useSocialConnection({ ready, sessionKind, locked, account: sessionKind === 'account' ? envelope.accounts[envelope.activeAccountId] : null, epochRef: epoch });
   const binding = epoch.current;
   const scoped = fn => (...args) => binding === epoch.current && !authBusy.current
     ? fn(...args)
     : Promise.resolve({ok:false,reason:'Phiên đăng nhập đã thay đổi. Vui lòng mở lại màn hình.',message:'Phiên đăng nhập đã thay đổi.'});
-  const value = { ...profile, account: sessionKind === 'account' ? publicAccount(envelope.accounts[envelope.activeAccountId]) : null, sessionKind, locked, hasOnboarded: envelope.hasOnboarded, storageError, update: scoped(update), claimPoints: scoped(claimPoints), recordScan: scoped(recordScan), checkin: scoped(checkin), redeemGift: scoped(redeemGift), addPoints: scoped(addPoints), toggleFavorite: scoped(toggleFavorite), registerAccount, loginAccount, loginGoogle, resetAccountPassword, enterDemo, logout, changePassword, updateProfile, setPasscode, unlock, finishOnboarding, retrySave: () => persist(ref.current).catch(() => {}), ready };
+  const value = { ...profile, account: sessionKind === 'account' ? publicAccount(envelope.accounts[envelope.activeAccountId]) : null, social, sessionKind, locked, hasOnboarded: envelope.hasOnboarded, storageError, update: scoped(update), claimPoints: scoped(claimPoints), recordScan: scoped(recordScan), checkin: scoped(checkin), redeemGift: scoped(redeemGift), addPoints: scoped(addPoints), toggleFavorite: scoped(toggleFavorite), registerAccount, loginAccount, loginGoogle, resetAccountPassword, enterDemo, logout, changePassword, updateProfile, setPasscode, unlock, finishOnboarding, retrySave: () => persist(ref.current).catch(() => {}), ready };
   if (!ready) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 28, backgroundColor: '#f5faf3' }}>{readError ? <><Text style={{ textAlign: 'center', color: '#9b3030', marginBottom: 16 }}>{readError}</Text><TouchableOpacity onPress={hydrate}><Text style={{ color: '#2e7d32', fontWeight: '700' }}>Thử lại</Text></TouchableOpacity></> : <ActivityIndicator color="#58b05c" accessibilityLabel="Đang đọc dữ liệu" />}</View>;
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

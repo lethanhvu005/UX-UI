@@ -10,6 +10,9 @@ import { useNav, useStore } from '../nav';
 import { DEFAULT_NOTIFICATIONS, FRIENDS } from '../data/content';
 import { DEMO_SELF, DEMO_USER_BY_ID, DEMO_COMMUNITY_NOTIFICATIONS, getDemoRanking, resolveDemoUser } from '../data/demoUsers';
 import { DemoMemberSheet } from '../components/DemoMemberSheet';
+import { ChatKeyboardFrame } from '../components/ChatKeyboardFrame';
+import { ChatComposerInput } from '../components/ChatComposerInput';
+import { RegisteredChat, RegisteredMessages } from './FriendsChat';
 
 const PROFILE_TABS = [['history', 'Lịch sử'], ['achievements', 'Thành tích'], ['community', 'Cộng đồng'], ['messages', 'Bạn bè']];
 
@@ -321,10 +324,18 @@ export function CommunityNotifications() {
 // Tin nhắn (205:3119).
 export function Messages() {
   const nav = useNav(); const store = useStore();
+  return store.sessionKind === 'account' && !nav.route.params?.legacy
+    ? <RegisteredMessages key={`${store.account?.id || ''}:${store.social?.scopeKey || ''}`} />
+    : <LocalMessages />;
+}
+
+function LocalMessages() {
+  const nav = useNav(); const store = useStore();
   const [q, setQ] = useState(''); const [editNote, setEditNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(store.moodNote ?? '');
   const matches = value => String(value).toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q.trim().toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
   const shown = FRIENDS.filter(f => matches(f.name) || matches(f.status));
+  const archived = Object.entries(store.conversations || {}).filter(([id, rows]) => Array.isArray(rows) && rows.length > 0 && !FRIENDS.some(friend => (friend.id || friend.avatar) === id));
   const openChat = f => nav.go('chat', { recipientId: f.id || f.avatar, name: f.name, avatar: f.avatar });
   const saveNote = () => { store.update(() => ({ moodNote: noteDraft.trim() })); setEditNote(false); };
   return <Screen nav={false}><WhiteHeader title={store.user.name} size={28} /><Scroll pad={40} keyboardShouldPersistTaps="handled">
@@ -342,10 +353,18 @@ export function Messages() {
       return <Press key={f.id || f.avatar} label={`Nhắn tin với ${f.name}`} onPress={() => openChat(f)} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(22), minHeight: z(90) }}><Img name={f.avatar} style={{ width: z(64), height: z(64), borderRadius: z(32) }} /><View style={{ marginLeft: z(14), flex: 1 }}><Txt s={15} w="600">{f.name}</Txt><Txt s={12} c="#7c897d" numberOfLines={1} style={{ marginTop: z(8) }}>{preview}</Txt></View><Icon name="chevron-forward" size={18} color="#8b9b8c" /></Press>;
     })}
     {shown.length === 0 && <View style={st.emptyBox}><Icon name="search-outline" size={32} color={C.green} /><Txt s={14}>Không tìm thấy bạn bè phù hợp.</Txt></View>}
+    {archived.length > 0 && <View style={{ paddingHorizontal: z(24), marginTop: z(20) }}><Txt s={14} w="700">Hội thoại đã lưu khác</Txt>{archived.map(([id, rows], index) => <Press key={id} label={`Mở hội thoại đã lưu ${index + 1}`} onPress={() => nav.go('chat', { recipientId: id, name: `Hội thoại đã lưu ${index + 1}`, avatar: 'av_nonla' })} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: z(18) }}><Icon name="archive-outline" size={23} color={C.greenDeep} /><View style={{ flex: 1, marginLeft: z(14) }}><Txt s={14}>Hội thoại đã lưu {index + 1}</Txt><Txt s={11} c="#82917e" style={{ marginTop: z(5) }}>{rows.length} tin trên thiết bị</Txt></View><Icon name="chevron-forward" size={18} /></Press>)}</View>}
   </Scroll><Overlay visible={editNote} onClose={() => setEditNote(false)}><View style={st.noteModal}><Txt s={18} w="700">Cập nhật ghi chú</Txt><TextInput accessibilityLabel="Ghi chú tâm trạng" value={noteDraft} onChangeText={setNoteDraft} placeholder="Bạn đang cảm thấy thế nào?" maxLength={80} style={st.noteInput} /><Txt s={11} c="#849184" style={{ marginTop: z(6) }}>{noteDraft.length}/80 ký tự</Txt><View style={{ flexDirection: 'row', gap: z(12), marginTop: z(14) }}><Btn title="Lưu" onPress={saveNote} h={42} s={14} style={{ flex: 1 }} /><Btn title="Hủy" onPress={() => setEditNote(false)} bg="#e2e9e2" color={C.black} h={42} s={14} style={{ flex: 1 }} /></View></View></Overlay></Screen>;
 }
 
 export function Chat() {
+  const nav = useNav(); const store = useStore();
+  return nav.route.params?.channel === 'online'
+    ? <RegisteredChat key={`${store.account?.id || ''}:${store.social?.scopeKey || ''}:${nav.route.params?.recipientId || ''}`} />
+    : <LocalChat />;
+}
+
+function LocalChat() {
   const nav = useNav(); const store = useStore();
   const route = nav.route.params ?? {};
   const friend = route.recipientId ? resolveDemoUser(route.recipientId) : resolveDemoUser(route.avatar) || resolveDemoUser(route.name) || (!route.avatar && !route.name ? DEMO_SELF : null);
@@ -365,7 +384,17 @@ export function Chat() {
   const setMsgs = fn => store.update(s => ({ conversations: { ...s.conversations, [recipientId]: fn(s.conversations?.[recipientId] ?? base) } }));
   const append = (kind, payload) => setMsgs(m => [...m, [kind, payload, { id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`, createdAt: new Date().toISOString() }]]);
   useEffect(() => { if (!sharedPost) return; setMsgs(m => m.some(row => row[2]?.id === shareId) ? m : [...m, ['post', sharedPost, { id: shareId, createdAt: new Date().toISOString() }]]); }, [shareId]);
-  const send = () => { if (!text.trim()) return; append('me', text.trim()); setText(''); setError(''); };
+  const sendingText = useRef(false);
+  const send = async () => {
+    if (!text.trim() || sendingText.current) return;
+    sendingText.current = true; const value = text;
+    try {
+      const result = await append('me', value.trim());
+      if (result?.ok === false) { setError('Chưa lưu được tin nhắn. Hãy thử lại.'); return; }
+      setText(current => current === value ? '' : current); setError('');
+    } catch { setError('Chưa lưu được tin nhắn. Hãy thử lại.'); }
+    finally { sendingText.current = false; }
+  };
   const attach = async source => {
     if (busy) return; setBusy(true); setError('');
     try {
@@ -413,9 +442,9 @@ export function Chat() {
     } catch { setError('Thiết bị chưa có ứng dụng phù hợp để mở cuộc gọi này.'); }
   };
   const shareMessage = async () => { const message = msgs[selected]; if (!message) return; try { await Share.share(['image', 'audio'].includes(message[0]) ? { url: message[0] === 'audio' ? message[1].uri : message[1], message: Platform.OS === 'android' ? (message[0] === 'audio' ? message[1].uri : message[1]) : undefined } : { message: message[0] === 'post' ? `${message[1]?.name || ''}: ${message[1]?.text || ''}` : String(message[1]) }); setSelected(null); } catch { setError('Không mở được bảng chia sẻ.'); } };
-  return <Screen nav={false}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <Screen nav={false}><ChatKeyboardFrame>
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(14), height: z(68), borderBottomWidth: 1, borderBottomColor: '#edf1ed' }}><Press label="Quay lại" onPress={nav.back} style={{ padding: z(5) }}><Icon name="chevron-back" size={24} /></Press><Img name={avatar} style={{ width: z(46), height: z(46), borderRadius: z(23), marginLeft: z(5) }} /><View style={{ flex: 1, marginLeft: z(10) }}><Txt s={15} w="700">{name}</Txt><Txt s={11} c="#849184" style={{ marginTop: z(3) }}>Hội thoại trên thiết bị</Txt></View><Press label="Mở cuộc gọi điện thoại" onPress={() => showCall('phone')} style={{ padding: z(8) }}><Icon name="call-outline" size={22} color={C.greenDark} /></Press><Press label="Mở liên kết gọi video" onPress={() => showCall('video')} style={{ padding: z(8) }}><Icon name="videocam-outline" size={24} color={C.greenDark} /></Press></View>
-    <ScrollView ref={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} contentContainerStyle={{ paddingHorizontal: z(18), paddingBottom: z(20) }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} testID="friend-chat-transcript" style={{ flex: 1, minHeight: 0 }} onLayout={() => scroll.current?.scrollToEnd({ animated: false })} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} contentContainerStyle={{ paddingHorizontal: z(18), paddingBottom: z(20) }} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
       <View style={{ alignItems: 'center', paddingTop: z(24), paddingBottom: z(12) }}><Img name={avatar === 'av_red' ? 'av_red_big' : avatar} style={{ width: z(100), height: z(100), borderRadius: z(50) }} /><Txt s={17} w="700" style={{ marginTop: z(10) }}>{name}</Txt>{friend && <Txt s={12} c={C.greenDark} style={{ marginTop: z(6) }}>{friend.role} · Hồ sơ minh họa</Txt>}<Txt s={11} c="#819181" center style={{ marginTop: z(8), maxWidth: z(290) }}>Tin nhắn và ảnh được lưu ở đây, chưa gửi đến thiết bị khác.</Txt></View>
       {msgs.length === 0 && <View style={st.emptyBox}><Txt s={14} c="#7b8b7c">Viết lời chào đầu tiên 🌱</Txt></View>}
       {msgs.map(([kind, payload, metadata], i) => {
@@ -432,8 +461,8 @@ export function Chat() {
       })}
     </ScrollView>
     {!!error && !callMode && !voiceOpen && <View style={{ paddingHorizontal: z(18), paddingBottom: z(5) }}><InlineNotice text={error} /></View>}
-    <View style={[st.inputBar, { minHeight: z(56), height: undefined, paddingVertical: z(6) }]}><Press label="Chụp ảnh gửi trong hội thoại" onPress={() => attach('camera')} disabled={busy} style={st.camBtn}>{busy ? <ActivityIndicator color="#fff" /> : <Icon name="camera" size={20} color="#fff" />}</Press><TextInput accessibilityLabel="Tin nhắn" value={text} onChangeText={setText} onSubmitEditing={send} multiline maxLength={4000} placeholder="Nhắn tin…" placeholderTextColor="#8a9a8a" style={{ flex: 1, fontSize: z(14), marginHorizontal: z(10), maxHeight: z(110), paddingVertical: z(8), color: C.black }} />{text.trim() ? <Press label="Gửi tin nhắn" onPress={send} style={{ padding: z(8) }}><Icon name="send" size={23} color={C.green} /></Press> : <Press label="Chọn ảnh gửi trong hội thoại" onPress={() => attach('gallery')} disabled={busy} style={{ padding: z(8) }}><Icon name="images-outline" size={24} color={C.greenDark} /></Press>}{!text.trim() && <Press label="Ghi tin nhắn thoại" onPress={() => { setVoiceOpen(true); setVoiceDraft(null); setError(''); }} disabled={busy} style={{ padding: z(8) }}><Icon name="mic-outline" size={23} color={C.greenDark} /></Press>}</View>
-  </KeyboardAvoidingView>
+    <View testID="friend-chat-composer" style={[st.inputBar, { minHeight: z(56), height: undefined, paddingVertical: z(6), marginBottom: z(7), flexShrink: 0 }]}><Press label="Chụp ảnh gửi trong hội thoại" onPress={() => attach('camera')} disabled={busy} style={st.camBtn}>{busy ? <ActivityIndicator color="#fff" /> : <Icon name="camera" size={20} color="#fff" />}</Press><ChatComposerInput accessibilityLabel="Tin nhắn" value={text} onChangeText={setText} maxLength={4000} placeholder="Nhắn tin…" placeholderTextColor="#8a9a8a" style={{ flex: 1, fontSize: z(14), marginHorizontal: z(10), paddingVertical: z(8), color: C.black }} />{text.trim() ? <Press label="Gửi tin nhắn" onPress={send} style={{ padding: z(8) }}><Icon name="send" size={23} color={C.green} /></Press> : <Press label="Chọn ảnh gửi trong hội thoại" onPress={() => attach('gallery')} disabled={busy} style={{ padding: z(8) }}><Icon name="images-outline" size={24} color={C.greenDark} /></Press>}{!text.trim() && <Press label="Ghi tin nhắn thoại" onPress={() => { setVoiceOpen(true); setVoiceDraft(null); setError(''); }} disabled={busy} style={{ padding: z(8) }}><Icon name="mic-outline" size={23} color={C.greenDark} /></Press>}</View>
+  </ChatKeyboardFrame>
     <Overlay visible={voiceOpen} onClose={cancelVoice}><View style={st.noteModal}><Txt s={20} w="700">Tin nhắn thoại</Txt><Txt s={12} c="#788a78" style={{ marginTop: z(10) }}>Ghi âm, nghe lại rồi lưu vào hội thoại.</Txt><View style={{ alignItems: 'center', marginVertical: z(24) }}><Icon name={recording.isRecording ? 'radio-button-on' : 'mic-outline'} size={50} color={recording.isRecording ? '#d23f4b' : C.green} /><Txt s={24} w="600" style={{ marginTop: z(14) }}>{formatDuration((recording.durationMillis || 0) / 1000)}</Txt>{recording.isRecording && <Txt s={12} c="#c43946" style={{ marginTop: z(7) }}>Đang ghi âm…</Txt>}</View>{voiceDraft && <VoiceNote uri={voiceDraft.uri} duration={voiceDraft.duration} />}{!!error && <InlineNotice text={error} />}<Btn title={voiceBusy ? 'Đang xử lý…' : recording.isRecording ? 'Dừng ghi âm' : voiceDraft ? 'Ghi âm lại' : 'Bắt đầu ghi âm'} onPress={recording.isRecording ? stopVoice : recordVoice} disabled={voiceBusy} bg={recording.isRecording ? '#d23f4b' : C.green} h={46} s={14} style={{ marginTop: z(16) }} />{voiceDraft && !recording.isRecording && <Btn title="Lưu tin nhắn thoại" onPress={() => { append('audio', voiceDraft); setVoiceDraft(null); setVoiceOpen(false); }} h={44} s={14} bg={C.greenDark} style={{ marginTop: z(12) }} />}<Press label="Hủy bản ghi" onPress={cancelVoice} disabled={voiceBusy} style={{ alignSelf: 'center', padding: z(15) }}><Txt s={14}>Hủy</Txt></Press></View></Overlay>
     <Overlay visible={!!callMode} onClose={() => { setCallMode(null); setError(''); }}><View style={st.noteModal}><Txt s={20} w="700">{callMode === 'phone' ? 'Gọi điện thoại' : 'Cuộc gọi video'}</Txt><Txt s={13} c="#768676" style={{ marginTop: z(12) }}>{callMode === 'phone' ? `Nhập số điện thoại của ${name}. Ứng dụng sẽ mở trình gọi điện của thiết bị.` : 'Thêm liên kết phòng gọi của người nhận, ví dụ Google Meet hoặc Zoom. Ứng dụng sẽ mở liên kết đó.'}</Txt><TextInput accessibilityLabel={callMode === 'phone' ? 'Số điện thoại người nhận' : 'Liên kết phòng gọi'} value={contact} onChangeText={setContact} placeholder={callMode === 'phone' ? '+84…' : 'https://…'} autoCapitalize="none" keyboardType={callMode === 'phone' ? 'phone-pad' : 'url'} style={st.noteInput} />{!!error && <InlineNotice text={error} />}<Btn title={callMode === 'phone' ? 'Mở trình gọi điện' : 'Mở cuộc gọi video'} onPress={openCall} h={44} s={14} style={{ marginTop: z(18) }} /><Press label="Hủy cuộc gọi" onPress={() => { setCallMode(null); setError(''); }} style={{ alignSelf: 'center', padding: z(14) }}><Txt s={14}>Hủy</Txt></Press></View></Overlay>
     <Overlay visible={!!imagePreview} onClose={() => setImagePreview(null)}><View style={{ width: '94%', alignItems: 'center' }}><Img name={imagePreview} style={{ width: '100%', height: z(430) }} mode="contain" /><Btn title="Đóng ảnh" onPress={() => setImagePreview(null)} h={42} s={14} style={{ marginTop: z(14), width: z(140) }} /></View></Overlay>

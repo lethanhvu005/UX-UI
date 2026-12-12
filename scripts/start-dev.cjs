@@ -44,12 +44,12 @@ async function main() {
       } catch {}
       await delay(100);
     }
-    if (!ready) throw new Error('Không khởi động được API Gemini. Kiểm tra thông báo phía trên và cổng 8787.');
+    if (!ready) throw new Error(`Không khởi động được API GreenSteps. Kiểm tra thông báo phía trên và cổng ${port}.`);
   } else {
-    console.log('RecycleBot dùng máy chủ API đã cấu hình trong EXPO_PUBLIC_API_URL.');
+    console.log('Tài khoản, tin nhắn, nhận diện và RecycleBot dùng máy chủ trong EXPO_PUBLIC_API_URL.');
   }
   if (process.argv.includes('--tunnel') && !process.env.EXPO_PUBLIC_API_URL) {
-    console.log('Metro tunnel chỉ chuyển tiếp app. Để dùng bot qua tunnel, đặt EXPO_PUBLIC_API_URL tới máy chủ HTTPS hoặc dùng cùng Wi-Fi với npm run start:lan.');
+    console.log('Metro tunnel chỉ chuyển tiếp app. Để dùng tài khoản, tin nhắn và nhận diện qua tunnel, đặt EXPO_PUBLIC_API_URL tới cùng máy chủ HTTPS hoặc dùng cùng Wi-Fi với npm run start:lan.');
   }
   const cli = path.join(path.dirname(require.resolve('expo/package.json')), 'bin', 'cli');
   const args = process.argv.slice(2);

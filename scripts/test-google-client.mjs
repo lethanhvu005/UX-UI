@@ -3,19 +3,21 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { webcrypto } from 'node:crypto';
 import * as gateway from '../src/services/gemini.js';
+import * as social from '../src/services/social.js';
 
 let authSource = await readFile(new URL('../src/services/auth.js', import.meta.url), 'utf8');
 authSource = authSource.replace("import * as Crypto from 'expo-crypto';", 'const Crypto = globalThis.__googleTestCrypto;');
 for (const module of ['@noble/hashes/pbkdf2.js', '@noble/hashes/sha2.js', '@noble/hashes/utils.js']) authSource = authSource.replace(`'${module}'`, JSON.stringify(import.meta.resolve(module)));
 globalThis.__googleTestCrypto = { getRandomBytesAsync: async n => webcrypto.getRandomValues(new Uint8Array(n)) };
 const auth = await import(`data:text/javascript;base64,${Buffer.from(authSource).toString('base64')}`);
-globalThis.__googleTestModules = { auth, gateway };
+globalThis.__googleTestModules = { auth, gateway, social };
 let clientSource = await readFile(new URL('../src/services/googleSignIn.js', import.meta.url), 'utf8');
 clientSource = clientSource
   .replace("import Constants from 'expo-constants';", "const Constants = {executionEnvironment:'storeClient', appOwnership:'expo'};")
   .replace("import { Platform } from 'react-native';", "const Platform = {OS:'ios'};")
   .replace("import googleConfig from '../config/google.json';", "const googleConfig = {};")
   .replace("import { resolveGatewayUrl } from './gemini';", 'const { resolveGatewayUrl } = globalThis.__googleTestModules.gateway;')
+  .replace("import { normalizeSocialAuth } from './social.js';", 'const { normalizeSocialAuth } = globalThis.__googleTestModules.social;')
   .replace("import { normalizeGoogleIdentity } from './auth';", 'const { normalizeGoogleIdentity } = globalThis.__googleTestModules.auth;');
 // Importing the actual helper in an Expo-Go-shaped runtime must not initialize
 // its dynamic native SDK dependency. No test calls Google or uses real tokens.
@@ -69,6 +71,16 @@ test('Provider identity separates same-email accounts; local password/recovery/P
   await assert.rejects(auth.recoverAccount(google,'x','NewPassword9!'),/Google/);
   await assert.rejects(auth.setAccountPasscode(google,'x','123456'),/mật mã/);
   assert.throws(()=>auth.createGoogleAccount(verified,local),/ghép/);
+});
+
+test('A shared Google session is accepted only from the verified gateway with a matching Google identity', async () => {
+  const session = { token: 'synthetic_test_social_session_1234567890', expiresAt: new Date(Date.now() + 60000).toISOString() };
+  const account = { id: 'usr_google', provider: 'google', name: verified.name, email: verified.email, avatar: 'av_nonla_big' };
+  const result = await client.verifyGoogleIdToken(token, { baseUrl, fetchImpl: async () => ({ ok: true, json: async () => ({ user: verified, social: { account, session } }) }) });
+  assert.equal(result.social.account.id, account.id); assert.equal(result.social.session.baseUrl, baseUrl); assert.equal('idToken' in result, false);
+  for (const wrong of [{ ...account, provider: 'local' }, { ...account, email: 'other@example.com' }]) {
+    await assert.rejects(client.verifyGoogleIdToken(token, { baseUrl, fetchImpl: async () => ({ ok: true, json: async () => ({ user: verified, social: { account: wrong, session } }) }) }), e => e.code === 'VERIFICATION_FAILED');
+  }
 });
 
 test('Cancellation, missing token and native import/config errors cannot produce an identity', async () => {

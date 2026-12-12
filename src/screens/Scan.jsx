@@ -318,6 +318,10 @@ export function ScanResult() {
   const recognition = recognitionSnapshot(savedScan ? savedScan.recognition : params.recognition);
   const followsSuggestion = recognition?.result.status === 'identified' && recognition.result.confidence !== 'low' && recognition.result.materialId === materialId;
   const itemTitle = followsSuggestion && recognition.result.itemName ? recognition.result.itemName : material?.name;
+  const disposalNotes = [...new Set([
+    ...(followsSuggestion ? recognition.result.warnings.slice(0, 2) : []),
+    ...(material?.disposalNotes ?? []),
+  ])];
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -359,6 +363,11 @@ export function ScanResult() {
           <Txt s={22} w="700" c={material.category === 'hazardous' ? '#b24021' : C.greenDeep} style={{ marginTop: z(7) }}>{material.categoryLabel}</Txt>
         </View>
         {!claimed && <Press label="Sửa loại vật liệu" onPress={() => setChangingMaterial(true)} disabled={busy} style={{ padding: z(12), alignSelf: 'flex-end' }}><Txt s={13} w="600" c={C.greenDeep}>Chọn lại vật liệu</Txt></Press>}
+        <View style={st.cautionCard}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8) }}><Icon name="information-circle-outline" size={20} color="#7a5c23" /><Txt s={16} w="700" c="#6d531f">Lưu ý phân loại</Txt></View>
+          {disposalNotes.map(note => <View key={note} style={{ flexDirection: 'row', gap: z(8), marginTop: z(10) }}><Txt s={14} c="#785b27">•</Txt><Txt s={13} style={{ flex: 1, lineHeight: z(20) }}>{note}</Txt></View>)}
+          <Txt s={11} c="#7d725c" style={{ marginTop: z(12), lineHeight: z(17) }}>Kiểm tra nhãn tiếp nhận tại nơi thu gom.</Txt>
+        </View>
         {error ? <Txt s={13} c="#9f3020" accessibilityRole="alert" style={{ marginTop: z(12) }}>{error}</Txt> : null}
         <Btn title={busy ? 'Đang lưu…' : claimed ? 'Đã ghi nhận lần phân loại này' : 'Xác nhận phân loại · +5 điểm'} onPress={claim} disabled={busy || claimed} radius={12} h={52} s={14} w="700" style={st.actionBtn} />
         <Btn title="Tìm điểm thu gom" onPress={() => nav.go('map', { category: material.category })} bg="#f3fae8" color={C.greenDeep} radius={12} h={46} s={14} style={[st.actionBtn, { marginTop: z(12) }]} />
@@ -404,6 +413,7 @@ const st = StyleSheet.create({
   previewActions: { flexDirection: 'row', gap: z(8), marginTop: z(8) },
   previewAction: { flex: 1, minHeight: z(40), padding: z(10), justifyContent: 'center', borderWidth: 1, borderColor: '#dce8d4', borderRadius: z(12) },
   categoryCard: { width: '100%', borderRadius: z(15), backgroundColor: '#f7fff0', borderWidth: 1, borderColor: '#c8d8c0', padding: z(18), marginTop: z(8) },
+  cautionCard: { width: '100%', borderRadius: z(15), backgroundColor: '#fff9e9', borderWidth: 1, borderColor: '#eadcb4', padding: z(16), marginTop: z(10) },
   materialRow: { flexDirection: 'row', gap: z(12), alignItems: 'center', minHeight: z(66), paddingVertical: z(8), borderBottomWidth: 1, borderBottomColor: '#e7eddf' },
   searchInput: { minHeight: z(46), borderWidth: 1, borderColor: '#cadbc1', backgroundColor: '#f7fbf3', borderRadius: z(10), paddingHorizontal: z(13), paddingVertical: z(10), fontSize: z(14), color: '#23321c', marginTop: z(14) },
   loading: { width: z(311), maxWidth: '100%', height: z(370), borderRadius: z(20), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },

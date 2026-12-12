@@ -26,8 +26,8 @@ function bounded(task, { signal, timeoutMs }) {
   });
 }
 
-/** Stateless identity verification for the device's local profile. This endpoint
- * does not create a cloud account/session, persist tokens, or authorize chat APIs.
+/** Stateless identity verification. The gateway may issue its own shared-account
+ * session only after this verifier succeeds; Google tokens are never persisted.
  * Google's library verifies the signature, certificate cache, issuer and audience.
  */
 export function createGoogleVerifier({

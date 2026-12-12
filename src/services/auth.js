@@ -3,7 +3,8 @@ import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
-// Device-local credentials. This is not server authentication or an encrypted vault.
+// Device credential records and legacy recovery/PIN support. Linked accounts
+// authenticate with the server before refreshing this local password verifier.
 // PBKDF2 is provided by @noble/hashes; random salts and recovery codes use the OS RNG.
 export const PASSWORD_ITERATIONS = 210000;
 export const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
@@ -70,6 +71,19 @@ export async function createAccount({ name, email, password }) {
     password: passwordRecord, recovery, createdAt: new Date().toISOString(), loginHistory: [],
   };
   return { account, recoveryCode };
+}
+// Cache a verified server password for the existing device PIN workflow. Never
+// use this helper before successful server authentication, and never merge a
+// Google identity into a password account based on its email address.
+export const serverAccountId = (baseUrl, remoteId) => `server_${bytesToHex(sha256(utf8ToBytes(`${baseUrl}|${remoteId}`))).slice(0, 40)}`;
+export async function syncServerAccount(remote, password, existing = null, { baseUrl } = {}) {
+  if (remote?.provider !== 'local' || !validEmail(remote.email) || typeof remote.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(remote.id) || passwordError(password)) throw new Error('Tài khoản máy chủ chưa hợp lệ.');
+  if (existing && (!isLocalAccount(existing) || existing.email !== normalizeEmail(remote.email))) throw new Error('Không thể ghép tài khoản này với hồ sơ hiện tại.');
+  return {
+    ...(existing || {}), id: existing?.id || (baseUrl ? serverAccountId(baseUrl, remote.id) : remote.id), provider: 'local',
+    name: existing?.name || remote.name, email: normalizeEmail(remote.email), password: await hashSecret(password),
+    recovery: existing?.recovery || null, createdAt: existing?.createdAt || remote.createdAt || new Date().toISOString(), loginHistory: existing?.loginHistory || [],
+  };
 }
 export const verifyPassword = (account, password) => isLocalAccount(account) && verifySecret(account?.password, password);
 const requireLocalAccount = account => {

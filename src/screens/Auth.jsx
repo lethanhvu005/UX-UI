@@ -9,7 +9,7 @@ import { useNav, useStore } from '../nav';
 import { passwordError, registrationErrors, validEmail } from '../services/auth';
 import { googleSignInAvailability } from '../services/googleSignIn';
 
-// Keep the original green card / pill tabs. Local account behavior is explicit.
+// Keep the original green card / pill tabs while using the shared account server.
 export function Auth({ mode = 'login' }) {
   const nav = useNav();
   const store = useStore();
@@ -28,8 +28,10 @@ export function Auth({ mode = 'login' }) {
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
   const googleRequest = useRef(null);
+  const passwordRequest = useRef(null);
+  const mounted = useRef(true);
   const googleAvailability = googleSignInAvailability();
-  useEffect(() => () => googleRequest.current?.abort(), []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; googleRequest.current?.abort(); passwordRequest.current?.abort(); }; }, []);
   const submit = async () => {
     if (busy) return;
     const next = isLogin ? {
@@ -38,17 +40,19 @@ export function Auth({ mode = 'login' }) {
     } : registrationErrors({ name, email, password: pass, confirm });
     setErrors(next); setMessage('');
     if (Object.keys(next).length) return;
+    const controller = new AbortController(); passwordRequest.current = controller;
     setBusy(true);
     try {
       const result = isLogin
-        ? await store.loginAccount({ email, password: pass, remember })
-        : await store.registerAccount({ name, email, password: pass });
+        ? await store.loginAccount({ email, password: pass, remember, signal: controller.signal })
+        : await store.registerAccount({ name, email, password: pass, signal: controller.signal });
+      if (controller.signal.aborted || !mounted.current) return;
       if (!result?.ok) { setMessage(result?.message ?? 'Chưa hoàn tất. Vui lòng thử lại.'); return; }
       setPass(''); setConfirm('');
       if (isLogin) nav.reset('home');
-      else setRecovery(result.recoveryCode);
-    } catch (error) { setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
-    finally { setBusy(false); }
+      else { setRecovery(result.recoveryCode); setMessage(result.notice || ''); }
+    } catch (error) { if (mounted.current && !controller.signal.aborted) setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
+    finally { passwordRequest.current = null; if (mounted.current) setBusy(false); }
   };
   const demo = async () => {
     if (busy) return;
@@ -71,7 +75,7 @@ export function Auth({ mode = 'login' }) {
       if (!result?.ok) { if (!result?.cancelled) setMessage(result?.message || 'Chưa đăng nhập được với Google.'); return; }
       nav.reset('home');
     } catch { if (!controller.signal.aborted) setMessage('Chưa đăng nhập được với Google. Vui lòng thử lại.'); }
-    finally { googleRequest.current = null; setBusy(false); setGoogleBusy(false); }
+    finally { googleRequest.current = null; if (mounted.current) { setBusy(false); setGoogleBusy(false); } }
   };
   const openGoogleGuide = async () => {
     setGoogleHelpError('');
@@ -85,13 +89,13 @@ export function Auth({ mode = 'login' }) {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
             <View style={s.card}>
-              {recovery ? <RecoveryCode code={recovery} onDone={() => nav.replace('login', { email: email.trim(), created: true })} /> : <>
+              {recovery ? <RecoveryCode code={recovery} notice={message} onDone={() => nav.replace('login', { email: email.trim(), created: true })} /> : <>
                 <Txt s={34} w="700" c={C.green} center>{isLogin ? 'Đăng nhập' : 'Đăng ký'}</Txt>
                 <View style={s.tabs}>
                   <Tab title="Đăng nhập" active={isLogin} disabled={busy} onPress={() => !isLogin && nav.replace('login')} />
                   <Tab title="Đăng ký" active={!isLogin} disabled={busy} onPress={() => isLogin && nav.replace('register')} />
                 </View>
-                <Txt s={11} c="#648064" center style={{ marginTop: z(18) }}>Dữ liệu tài khoản lưu riêng trên thiết bị này</Txt>
+                <Txt s={11} c="#648064" center style={{ marginTop: z(18) }}>Đăng nhập cùng tài khoản trên các thiết bị để trò chuyện. Điểm và lịch sử hoạt động vẫn lưu trên thiết bị.</Txt>
                 {isLogin && nav.route.params?.created && <Notice text="Tạo tài khoản thành công. Bạn có thể đăng nhập ngay." success />}
                 {!isLogin && <Field label="Tên" value={name} onChangeText={setName} placeholder="Tên của bạn" error={errors.name} editable={!busy} autoCapitalize="words" />}
                 <Field label="Email" value={email} onChangeText={setEmail} placeholder="ban@example.com" keyboardType="email-address" error={errors.email} editable={!busy} />
@@ -151,7 +155,7 @@ export function ForgotPassword() {
   const [recovery, setRecovery] = useState(null);
   const save = async () => {
     if (busy) return;
-    if (!validEmail(email)) { setMessage('Nhập email tài khoản trên thiết bị này.'); return; }
+    if (!validEmail(email)) { setMessage('Nhập email tài khoản GreenSteps.'); return; }
     if (!/^[A-Fa-f0-9\s-]{32,40}$/.test(code.trim())) { setMessage('Nhập đầy đủ mã khôi phục đã lưu khi đăng ký.'); return; }
     const issue = passwordError(pass);
     if (issue || pass !== confirm) { setMessage(issue || 'Mật khẩu nhập lại chưa khớp.'); return; }
@@ -159,7 +163,7 @@ export function ForgotPassword() {
     try {
       const result = await store.resetAccountPassword({ email, recoveryCode: code, password: pass });
       if (!result?.ok) setMessage(result?.message ?? 'Không khôi phục được tài khoản.');
-      else { setPass(''); setConfirm(''); setCode(''); setRecovery(result.recoveryCode); }
+      else { setPass(''); setConfirm(''); setCode(''); setRecovery(result.recoveryCode); setMessage(result.notice || ''); }
     } catch (error) { setMessage(error.message || 'Không lưu được mật khẩu mới.'); }
     finally { setBusy(false); }
   };
@@ -167,10 +171,10 @@ export function ForgotPassword() {
     <WhiteHeader title="Khôi phục tài khoản" size={24} />
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={{ padding: z(28), paddingBottom: z(50) }} keyboardShouldPersistTaps="handled">
-        {recovery ? <RecoveryCode code={recovery} onDone={() => nav.reset('login', { email })} title="Đã đổi mật khẩu" /> : <>
+        {recovery ? <RecoveryCode code={recovery} notice={message} onDone={() => nav.reset('login', { email })} title="Đã đổi mật khẩu" /> : <>
           <View style={s.illustration}><Icon name="key-outline" size={42} color={C.greenDark} /></View>
           <Txt s={15} center style={{ marginBottom: z(8) }}>Dùng mã khôi phục bạn đã lưu khi tạo tài khoản.</Txt>
-          <Txt s={12} c="#6a786a" center>Tài khoản bằng mật khẩu được lưu trên thiết bị; không gửi email đặt lại mật khẩu. Tài khoản đăng nhập bằng Google dùng chức năng khôi phục của Google.</Txt>
+          <Txt s={12} c="#6a786a" center>Mã khôi phục đặt lại mật khẩu trên máy chủ đã đăng ký tài khoản; không gửi email đặt lại mật khẩu. Tài khoản cũ chưa kết nối máy chủ dùng mã trên thiết bị. Đăng nhập bằng Google thì dùng chức năng khôi phục của Google.</Txt>
           <Field label="Email" value={email} onChangeText={setEmail} placeholder="ban@example.com" keyboardType="email-address" editable={!busy} />
           <Field label="Mã khôi phục" value={code} onChangeText={setCode} placeholder="XXXXXXXX-XXXXXXXX-…" autoCapitalize="characters" editable={!busy} />
           <Field label="Mật khẩu mới" value={pass} onChangeText={setPass} secure={!show} editable={!busy} placeholder="Ít nhất 8 ký tự, có chữ và số" right={<Press label="Hiện hoặc ẩn mật khẩu" onPress={() => setShow(v => !v)} style={s.eye}><Icon name={show ? 'eye-outline' : 'eye-off-outline'} size={20} /></Press>} />
@@ -198,7 +202,7 @@ export function ChangePassword() {
     finally { setBusy(false); }
   };
   return <Screen nav={false}><WhiteHeader title={store.account?.provider === 'google' ? 'Bảo mật tài khoản' : 'Thay đổi mật khẩu'} size={25} /><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ padding: z(28) }} keyboardShouldPersistTaps="handled">
-    {!store.account ? <><Notice text="Tạo hoặc đăng nhập tài khoản trên thiết bị để sử dụng tính năng này." /><Action title="Đến đăng nhập" onPress={() => nav.reset('login')} /></> : store.account.provider === 'google' ? <>
+    {!store.account ? <><Notice text="Tạo hoặc đăng nhập tài khoản GreenSteps để sử dụng tính năng này." /><Action title="Đến đăng nhập" onPress={() => nav.reset('login')} /></> : store.account.provider === 'google' ? <>
       <View style={s.illustration}><Icon name="logo-google" size={42} color="#4285F4" /></View>
       <Txt s={19} w="700" center>Bạn đăng nhập bằng Google</Txt><Txt s={14} center style={{ marginTop: z(14), lineHeight: z(21) }}>Google quản lý mật khẩu của tài khoản này. GreenSteps không lưu mật khẩu Google và không đổi mật khẩu đó trong ứng dụng.</Txt>
       {!!message && <Notice text={message} />}<Action title="Mở bảo mật Google" onPress={() => Linking.openURL('https://myaccount.google.com/security').catch(() => setMessage('Chưa mở được trang Google. Vui lòng thử lại.'))} />
@@ -211,11 +215,12 @@ export function ChangePassword() {
   </ScrollView></KeyboardAvoidingView></Screen>;
 }
 
-function RecoveryCode({ code, onDone, title = 'Tạo tài khoản thành công' }) {
+function RecoveryCode({ code, onDone, title = 'Tạo tài khoản thành công', notice = '' }) {
   const [saved, setSaved] = useState(false);
   return <View>
     <View style={s.illustration}><Icon name="shield-checkmark-outline" size={42} color={C.greenDark} /></View>
     <Txt s={24} w="700" c={C.greenDark} center>{title}</Txt>
+    {!!notice && <Notice text={notice} />}
     <Txt s={14} center style={{ marginTop: z(16) }}>Lưu mã dưới đây để lấy lại tài khoản nếu quên mật khẩu.</Txt>
     <View style={s.code}><Txt s={15} w="700" selectable center style={{ letterSpacing: 1 }}>{code}</Txt></View>
     <Txt s={12} c="#667466">Mã chỉ hiển thị ở bước này. Chạm giữ để sao chép và cất ở nơi riêng tư. Mã khôi phục cũ (nếu có) đã hết hiệu lực.</Txt>

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import googleConfig from '../config/google.json';
 import { resolveGatewayUrl } from './gemini';
 import { normalizeGoogleIdentity } from './auth';
+import { normalizeSocialAuth } from './social.js';
 
 const MESSAGES = {
   EXPO_GO: 'Đăng nhập Google cần bản cài GreenSteps dành cho iOS. Expo Go chưa hỗ trợ tính năng này.',
@@ -47,7 +48,7 @@ export function googleSignInAvailability(runtime = googleRuntime()) {
         || runtime.iosClientId.split('-')[0] !== runtime.webClientId.split('-')[0]
         || (runtime.bundleIdentifier && runtime.expectedBundleIdentifier && runtime.bundleIdentifier !== runtime.expectedBundleIdentifier)) code = 'CONFIGURATION';
   }
-  return { available: !code, code, message: code ? MESSAGES[code] : 'Đăng nhập bằng Google. Dữ liệu GreenSteps được lưu riêng trên thiết bị.' };
+  return { available: !code, code, message: code ? MESSAGES[code] : 'Đăng nhập bằng Google để kết nối tài khoản GreenSteps và trò chuyện.' };
 }
 export function googleGatewayUrl() {
   try {
@@ -95,7 +96,15 @@ export async function verifyGoogleIdToken(idToken, { baseUrl = googleGatewayUrl(
           : serverCode === 'GOOGLE_UNAVAILABLE' ? 'NETWORK' : 'VERIFICATION_FAILED';
         throw new GoogleSignInError(code);
       }
-      try { return normalizeGoogleIdentity(data?.user); }
+      try {
+        const identity = normalizeGoogleIdentity(data?.user);
+        if (!data?.social) return identity;
+        // The server creates this session only after it has verified the ID
+        // token. It is kept separate from Google's identity and SDK tokens.
+        const social = normalizeSocialAuth(data.social, { baseUrl: base });
+        if (social.account.provider !== 'google' || social.account.email !== identity.email.toLowerCase()) throw new Error('identity mismatch');
+        return { ...identity, social };
+      }
       catch { throw new GoogleSignInError('VERIFICATION_FAILED'); }
     })();
     return await Promise.race([request, stopped]);

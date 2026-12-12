@@ -5,6 +5,7 @@ import path from 'node:path';
 import { ApiError, DEFAULT_MODEL, generateReply } from './gemini.mjs';
 import { createGoogleVerifier, googleConfigurationReady, GOOGLE_CLIENTS } from './google.mjs';
 import { recognizeScan, SCAN_BODY_LIMIT } from './scan.mjs';
+import { createSocialService, isPublicSocialRoute, SOCIAL_MEDIA_BODY_LIMIT } from './social.mjs';
 
 export const BODY_LIMIT = 128 * 1024;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -72,19 +73,58 @@ async function readJson(req, { limit = BODY_LIMIT, timeoutMs = 15000, signal, li
   });
 }
 
-export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000 } = {}) {
+export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleVerifier, googleTimeoutMs = 10000, social = null, socialDbPath, socialLimitPerMinute = 240, socialAuthLimitPerMinute = 12 } = {}) {
   const verifyGoogle = googleVerifier || createGoogleVerifier({ webClientId: googleWebClientId, iosClientId: googleIosClientId, timeoutMs: googleTimeoutMs });
+  const ownsSocial = !social && !!socialDbPath;
+  const socialService = social || (ownsSocial ? createSocialService({ dbPath: socialDbPath }) : null);
   const rateWindows = new Map();
+  const socialWindows = new Map();
+  let socialConcurrent = 0;
   let concurrent = 0;
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
     if (!originAllowed(origin, allowedOrigins)) return send(res, 403, { error: { code: 'ORIGIN_NOT_ALLOWED', message: 'Trang web này chưa được phép dùng máy chủ GreenSteps.' } });
-    const pathname = new URL(req.url, 'http://localhost').pathname;
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); }
+    catch { return send(res, 400, { error: { code: 'INVALID_REQUEST', message: 'Đường dẫn chưa hợp lệ.' } }, origin); }
+    const pathname = url.pathname;
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
+      res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
       return res.end();
     }
-    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.4.1', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId) }, origin);
+    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.5.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId), socialConfigured: !!socialService }, origin);
+    if (pathname.startsWith('/api/social/')) {
+      if (!socialService) return send(res, 503, { error: { code: 'SOCIAL_UNAVAILABLE', message: 'Máy chủ chưa bật tài khoản và tin nhắn chung. Hãy cập nhật máy chủ GreenSteps.' } }, origin);
+      if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: { code: 'INVALID_REQUEST', message: 'Phương thức chưa được hỗ trợ.' } }, origin);
+      const abort = new AbortController();
+      const cancel = () => { if (!res.writableEnded) abort.abort(); };
+      req.once('aborted', cancel); res.once('close', cancel);
+      let counted = false;
+      try {
+        const publicRoute = isPublicSocialRoute(req.method, pathname);
+        // Validate protected requests before accepting their potentially large body.
+        const actor = publicRoute ? null : socialService.authorize(req.headers.authorization);
+        const at = Date.now();
+        for (const [key, window] of socialWindows) if (window.until <= at) socialWindows.delete(key);
+        const key = publicRoute ? `auth:${pathname}:${req.socket.remoteAddress || 'unknown'}` : `user:${actor.id}`;
+        const window = socialWindows.get(key) || { count: 0, until: at + 60000 };
+        const limit = publicRoute ? socialAuthLimitPerMinute : socialLimitPerMinute;
+        if (window.count >= limit || socialConcurrent >= 12 || socialWindows.size >= 10000 && !socialWindows.has(key)) throw new ApiError(429, 'RATE_LIMITED', 'Đang có nhiều yêu cầu. Chờ một chút rồi thử lại.', Math.max(1, Math.ceil((window.until - at) / 1000)));
+        window.count++; socialWindows.set(key, window); socialConcurrent++; counted = true;
+        const mediaUpload = req.method === 'POST' && pathname === '/api/social/media';
+        const body = req.method === 'POST' ? await readJson(req, { limit: mediaUpload ? SOCIAL_MEDIA_BODY_LIMIT : BODY_LIMIT, timeoutMs: bodyTimeoutMs, signal: abort.signal, limitCode: mediaUpload ? 'MEDIA_TOO_LARGE' : 'INVALID_REQUEST' }) : undefined;
+        const reply = await socialService.handle({ method: req.method, pathname, query: url.searchParams, body, authorization: req.headers.authorization, signal: abort.signal });
+        if (!abort.signal.aborted) send(res, 200, reply, origin);
+      } catch (error) {
+        const issue = error instanceof ApiError ? error : new ApiError(500, 'SOCIAL_UNAVAILABLE', 'Chưa lưu hoặc đọc được tin nhắn. Hãy thử lại.');
+        if (!req.complete && !res.headersSent) { res.setHeader('Connection', 'close'); res.once('finish', () => req.destroy()); }
+        send(res, issue.status, { error: { code: issue.code, message: issue.message, ...(issue.retryAfter ? { retryAfter: issue.retryAfter } : {}) } }, origin);
+      } finally {
+        if (counted) socialConcurrent--;
+        req.removeListener('aborted', cancel); res.removeListener('close', cancel);
+      }
+      return;
+    }
     if (req.method !== 'POST' || !['/api/chat', '/api/auth/google', '/api/scan'].includes(pathname)) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Đường dẫn không tồn tại.' } }, origin);
     const now = Date.now();
     for (const [key, window] of rateWindows) if (window.until <= now) rateWindows.delete(key);
@@ -101,12 +141,13 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
     try {
       const scanning = pathname === '/api/scan';
       const body = await readJson(req, { limit: scanning ? SCAN_BODY_LIMIT : BODY_LIMIT, timeoutMs: bodyTimeoutMs, signal: abort.signal, limitCode: scanning ? 'IMAGE_TOO_LARGE' : 'INVALID_REQUEST' });
-      const reply = pathname === '/api/auth/google'
+      let reply = pathname === '/api/auth/google'
         ? await verifyGoogle(body, { signal: abort.signal })
         : scanning
           ? await recognizeScan(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal })
           : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
       if (abort.signal.aborted) return;
+      if (pathname === '/api/auth/google' && socialService) reply = { ...reply, social: socialService.googleSession(reply.user, abort.signal) };
       send(res, 200, reply, origin);
     } catch (error) {
       const issue = error instanceof ApiError ? error : new ApiError(500, 'UPSTREAM_UNAVAILABLE', 'Máy chủ chưa xử lý được yêu cầu. Hãy thử lại.');
@@ -124,6 +165,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
   });
   server.headersTimeout = 10000;
   server.requestTimeout = 45000;
+  if (ownsSocial) server.once('close', () => socialService.close());
   return server;
 }
 
@@ -131,8 +173,9 @@ export async function startGateway({ env = process.env } = {}) {
   if (existsSync(path.join(root, '.env.local'))) process.loadEnvFile(path.join(root, '.env.local'));
   const port = Number(env.API_PORT || 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('API_PORT phải là số từ 1 đến 65535.');
-  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean) });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.API_HOST || '0.0.0.0', resolve); });
+  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), socialDbPath: env.SOCIAL_DB_PATH || path.join(root, 'server', 'data', 'social.sqlite') });
+  try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.API_HOST || '0.0.0.0', resolve); }); }
+  catch (error) { server.close(); throw error; }
   return { server, port, configured: !!env.GEMINI_API_KEY?.trim(), model: env.GEMINI_MODEL || DEFAULT_MODEL };
 }
 

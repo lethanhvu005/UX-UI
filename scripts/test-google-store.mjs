@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import babel from '@babel/core';
 import * as state from '../src/data/state.js';
 import * as progress from '../src/services/progress.js';
+import * as social from '../src/services/social.js';
 import { GIFTS } from '../src/data/content.js';
 
 let authSource=await readFile(new URL('../src/services/auth.js',import.meta.url),'utf8');
@@ -39,6 +40,8 @@ function harness({saved=state.migrateEnvelope(null),signIn=async()=>verified,sav
   react:{__esModule:true,default:react,...react},
   'react-native':{Platform:{OS:'ios'},AppState:{addEventListener:()=>({remove(){}})},BackHandler:{addEventListener:()=>({remove(){}})}},
   './database':database,'./data/state':state,'./data/content':{GIFTS},'./services/progress':progress,'./services/auth':auth,'./services/googleSignIn':sdk,
+  './services/social':social,'./services/socialRuntime':{socialGatewayUrl:()=> 'http://localhost:3001',socialSessionVault:{load:async()=>null,clear:async()=>{}},socialAuthRequest:async()=>{throw new Error('Unexpected social request in legacy Google test')}},
+  './services/useSocialConnection':{useSocialConnection:()=>({status:'needs-login',scopeKey:'',accountId:null})},
  };
  vm.runInNewContext(compiled,{exports,require:id=>{if(!(id in dependencies))throw new Error('Unexpected dependency '+id);return dependencies[id]},console,Date,Promise},{filename:'nav-google-store-test.js'});
  const render=()=>{cursor=0;dirty=false;const tree=exports.StoreProvider({children:null});if(tree?.props?.value)latest=tree.props.value;for(const effect of effects.splice(0))effect();return latest};

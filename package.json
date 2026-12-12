@@ -1,6 +1,6 @@
 {
   "name": "greenlife-ui",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,7 +21,7 @@
     "test:syntax": "node scripts/check-source.cjs",
     "test:games": "node scripts/test-games-bot.mjs",
     "test:auth": "node scripts/test-auth.mjs",
-    "test": "npm run test:syntax && npm run test:native-imports && npm run test:db && npm run test:logic && npm run test:games && npm run test:auth && npm run test:google-client && npm run test:map && npm run test:map-interaction && npm run test:sample-bins && npm run test:demo-users && npm run test:clusters && npm run test:gemini-client && npm run test:gateway && npm run test:google-server && npm run test:scan-client && npm run test:scan-server",
+    "test": "npm run test:syntax && npm run test:native-imports && npm run test:db && npm run test:logic && npm run test:games && npm run test:auth && npm run test:google-client && npm run test:map && npm run test:map-interaction && npm run test:sample-bins && npm run test:demo-users && npm run test:clusters && npm run test:gemini-client && npm run test:gateway && npm run test:google-server && npm run test:scan-client && npm run test:scan-server && npm run test:social-server && npm run test:social-client && npm run test:chat-polling",
     "dev:web": "node scripts/start-dev.cjs --web",
     "test:native-imports": "node scripts/test-native-imports.cjs",
     "api": "node server/index.mjs",
@@ -38,7 +38,10 @@
     "test:google-server": "node --test scripts/test-google-server.mjs",
     "test:google-client": "node --test scripts/test-google-client.mjs scripts/test-google-store.mjs",
     "test:scan-client": "node --test scripts/test-scan-client.mjs",
-    "test:scan-server": "node --test scripts/test-scan-server.mjs"
+    "test:scan-server": "node --test scripts/test-scan-server.mjs",
+    "test:social-server": "node --test scripts/test-social-server.mjs",
+    "test:social-client": "node --test scripts/test-social-client.mjs scripts/test-social-store.mjs",
+    "test:chat-polling": "node --test scripts/test-chat-polling.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -57,6 +60,7 @@
     "expo-linear-gradient": "~58.0.4",
     "expo-location": "~58.0.20",
     "expo-notifications": "~58.1.7",
+    "expo-secure-store": "~58.0.4",
     "expo-speech": "~58.0.3",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.6",
