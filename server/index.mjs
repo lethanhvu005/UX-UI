@@ -84,7 +84,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
       res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
       return res.end();
     }
-    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.4.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId) }, origin);
+    if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.4.1', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId) }, origin);
     if (req.method !== 'POST' || !['/api/chat', '/api/auth/google', '/api/scan'].includes(pathname)) return send(res, 404, { error: { code: 'NOT_FOUND', message: 'Đường dẫn không tồn tại.' } }, origin);
     const now = Date.now();
     for (const [key, window] of rateWindows) if (window.until <= now) rateWindows.delete(key);

@@ -8,14 +8,16 @@ import { C, z, shadow, useTheme } from '../theme';
 import { Btn, Icon, Img, Overlay, Press, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
 import { answerWasteQuestion } from '../services/recycleKnowledge';
-import { checkGeminiGateway, GEMINI_LABEL, geminiErrorMessage, requestGeminiReply, resolveGatewayUrl } from '../services/gemini';
+import { checkGeminiGateway, GEMINI_LABEL, GeminiClientError, geminiErrorMessage, requestGeminiReply, resolveGatewayUrl } from '../services/gemini';
 
-const GREETING = { id: 'hello-gemini', role: 'bot', provider: 'system', text: 'Chào bạn! Mình là RecycleBot 🌱\nHỏi mình về phân loại rác, tái sử dụng và cách sống xanh. Chọn Gemini để trò chuyện, hoặc Sổ tay khi cần tra cứu ngoại tuyến.' };
+const GREETING = { id: 'hello-gemini', role: 'bot', provider: 'system', text: 'Chào bạn! Mình là RecycleBot 🌱\nHỏi mình về phân loại rác, tái sử dụng và cách sống xanh. Chọn Trò chuyện để hỏi đáp, hoặc Sổ tay khi cần tra cứu ngoại tuyến.' };
 const SUGGEST = ['Phân loại nhựa', 'Xử lý pin cũ', 'Rác hữu cơ'];
 const makeId = () => `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 function toMessage(item, i) {
   if (Array.isArray(item)) return { id: `old-${i}`, role: item[0] === 'me' ? 'me' : 'bot', provider: 'offline', text: String(item[1] || '') };
   if (!item || typeof item.text !== 'string') return null;
+  // Refresh only the app's own saved greeting; conversation text is untouched.
+  if (item.id === GREETING.id && item.role === 'bot' && item.provider === 'system') return { ...item, text: GREETING.text };
   return { ...item, id: String(item.id || `old-${i}`), role: item.role === 'me' || item.role === 'user' ? 'me' : 'bot', provider: item.provider || (item.id === 'hello' ? 'system' : 'offline') };
 }
 const cleanMessages = items => (Array.isArray(items) ? items : []).map(toMessage).filter(Boolean);
@@ -194,12 +196,12 @@ export function Chatbot() {
           <Press label="Đóng" onPress={nav.back} style={st.close}><Icon name="close" size={20} /></Press>
         </View>
         <View style={st.modeRow}>
-          {[['gemini', 'sparkles-outline', 'Gemini'], ['offline', 'book-outline', 'Sổ tay ngoại tuyến']].map(([id, icon, label]) => <Press key={id} label={label} accessibilityState={{ selected: mode === id }} disabled={!!pending} onPress={() => { setMode(id); setNotice(''); }} style={[st.modeChip, mode === id && st.modeActive]}><Icon name={icon} size={15} color={mode === id ? '#fff' : '#315c33'} /><Txt s={12} w="600" c={mode === id ? '#fff' : '#315c33'}>{label}</Txt></Press>)}
+          {[['gemini', 'sparkles-outline', 'Trò chuyện'], ['offline', 'book-outline', 'Sổ tay ngoại tuyến']].map(([id, icon, label]) => <Press key={id} label={label} accessibilityState={{ selected: mode === id }} disabled={!!pending} onPress={() => { setMode(id); setNotice(''); }} style={[st.modeChip, mode === id && st.modeActive]}><Icon name={icon} size={15} color={mode === id ? '#fff' : '#315c33'} /><Txt s={12} w="600" c={mode === id ? '#fff' : '#315c33'}>{label}</Txt></Press>)}
         </View>
         {mode === 'gemini' && <View style={st.connectionRow}>
           {connection.status === 'checking' ? <ActivityIndicator size="small" color={C.greenDeep} /> : <View style={[st.statusDot, { backgroundColor: connection.status === 'ready' ? '#329353' : '#b17b23' }]} />}
-          <Txt s={10} c="#385d35" style={{ flex: 1 }}>{connection.status === 'ready' ? 'Máy chủ đã kết nối' : connection.status === 'checking' ? 'Đang kiểm tra kết nối…' : 'Chưa kết nối Gemini'}</Txt>
-          <Press label="Kiểm tra kết nối Gemini" disabled={connection.status === 'checking'} onPress={refreshConnection} style={{ padding: z(5) }}><Txt s={10} w="700" c={C.greenDeep}>Kết nối lại</Txt></Press>
+          <Txt s={10} c="#385d35" style={{ flex: 1 }}>{connection.status === 'ready' ? 'Đã kết nối' : connection.status === 'checking' ? 'Đang kiểm tra kết nối…' : 'Chưa kết nối'}</Txt>
+          <Press label="Kiểm tra kết nối" disabled={connection.status === 'checking'} onPress={refreshConnection} style={{ padding: z(5) }}><Txt s={10} w="700" c={C.greenDeep}>Kết nối lại</Txt></Press>
         </View>}
       </SafeAreaView>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -208,13 +210,14 @@ export function Chatbot() {
           {messages.map(message => {
             const busy = message.role === 'me' && pending === message.requestId;
             const unanswered = message.role === 'me' && message.provider === 'gemini' && !messages.some(item => item.role === 'bot' && item.requestId === message.requestId);
+            const failureText = message.errorCode && message.errorCode !== 'LOCAL_STORAGE' ? geminiErrorMessage(new GeminiClientError(message.errorCode)) : message.error;
             return <View key={message.id} style={[st.bubble, message.role === 'bot' ? st.bot : st.me]}>
               {message.role === 'bot' && message.provider !== 'system' && <Txt s={9} w="700" c="#3e6642" style={{ marginBottom: z(5) }}>{message.provider === 'gemini' ? GEMINI_LABEL : 'Sổ tay ngoại tuyến'}</Txt>}
               <Txt s={15} c="#162c20" selectable style={{ lineHeight: z(22) }}>{message.text}</Txt>
               {message.truncated && <Txt s={11} c="#64745f" style={{ marginTop: z(7) }}>Câu trả lời đã chạm giới hạn độ dài. Bạn có thể hỏi “tiếp tục” để xem thêm.</Txt>}
-              {busy && <View style={st.pendingRow} accessibilityLiveRegion="polite"><ActivityIndicator size="small" color={C.greenDeep} /><Txt s={11} c="#315c33">Gemini đang trả lời…</Txt><Press label="Dừng trả lời" onPress={() => interrupt()} style={{ marginLeft: 'auto', padding: z(5) }}><Txt s={11} w="700" c={C.red}>Dừng</Txt></Press></View>}
+              {busy && <View style={st.pendingRow} accessibilityLiveRegion="polite"><ActivityIndicator size="small" color={C.greenDeep} /><Txt s={11} c="#315c33">Đang trả lời…</Txt><Press label="Dừng trả lời" onPress={() => interrupt()} style={{ marginLeft: 'auto', padding: z(5) }}><Txt s={11} w="700" c={C.red}>Dừng</Txt></Press></View>}
               {unanswered && !busy && <View style={st.failedRow}>
-                <Txt s={11} c="#8c402a" style={{ lineHeight: z(16) }} accessibilityLiveRegion="polite">{message.error || 'Lượt trả lời chưa hoàn tất. Bạn có thể gửi lại.'}{message.retryAfter ? ` Thử lại sau khoảng ${Math.ceil(message.retryAfter)} giây.` : ''}</Txt>
+                <Txt s={11} c="#8c402a" style={{ lineHeight: z(16) }} accessibilityLiveRegion="polite">{failureText || 'Lượt trả lời chưa hoàn tất. Bạn có thể gửi lại.'}{message.retryAfter ? ` Thử lại sau khoảng ${Math.ceil(message.retryAfter)} giây.` : ''}</Txt>
                 <Press label="Thử lại câu hỏi" disabled={!!pending} onPress={() => runGemini(message, true)} style={st.retry}><Icon name="refresh" size={14} color="#315c33" /><Txt s={12} w="700" c="#315c33">Thử lại</Txt></Press>
               </View>}
               {message.role === 'bot' && <View style={st.answerActions}>
@@ -231,11 +234,11 @@ export function Chatbot() {
             {SUGGEST.map(suggestion => <Press key={suggestion} label={suggestion} disabled={!!pending} onPress={() => send(suggestion)} style={st.chip}><Txt s={12} c="#315c33">{suggestion}</Txt></Press>)}
           </ScrollView>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: z(7) }}>
-            <View style={st.input}><TextInput ref={input} value={text} onChangeText={setText} onSubmitEditing={() => send()} multiline maxLength={3000} returnKeyType="send" blurOnSubmit={false} placeholder={mode === 'gemini' ? 'Hỏi Gemini về sống xanh…' : 'Tra cứu sổ tay rác…'} accessibilityLabel="Câu hỏi cho RecycleBot" placeholderTextColor="#6b776c" style={{ fontSize: z(14), color: '#111', minHeight: z(42), maxHeight: z(110), paddingVertical: z(10) }} /></View>
+            <View style={st.input}><TextInput ref={input} value={text} onChangeText={setText} onSubmitEditing={() => send()} multiline maxLength={3000} returnKeyType="send" blurOnSubmit={false} placeholder={mode === 'gemini' ? 'Hỏi RecycleBot về sống xanh…' : 'Tra cứu sổ tay rác…'} accessibilityLabel="Câu hỏi cho RecycleBot" placeholderTextColor="#6b776c" style={{ fontSize: z(14), color: '#111', minHeight: z(42), maxHeight: z(110), paddingVertical: z(10) }} /></View>
             <Press label="Hướng dẫn nhập bằng giọng nói" onPress={() => setVoiceHelp(true)} style={[st.round, { backgroundColor: '#e4f0df' }]}><Icon name="mic-outline" size={21} color="#315c33" /></Press>
             <Press label="Gửi câu hỏi" disabled={!text.trim() || !!pending} onPress={() => send()} style={st.round}><Icon name="paper-plane-outline" size={21} color={C.white} /></Press>
           </View>
-          <Txt s={9} center c="#64745f" style={{ marginTop: z(6) }}>{mode === 'gemini' ? 'Gemini cần Internet · Kiểm tra lại hướng dẫn trước khi áp dụng' : 'Tra cứu trên thiết bị · Không gửi câu hỏi đến Gemini'}</Txt>
+          <Txt s={9} center c="#64745f" style={{ marginTop: z(6) }}>{mode === 'gemini' ? 'Cần Internet · Kiểm tra lại hướng dẫn trước khi áp dụng' : 'Tra cứu trên thiết bị · Không gửi câu hỏi ra ngoài'}</Txt>
         </SafeAreaView>
       </KeyboardAvoidingView>
       <Listening visible={voiceHelp} onClose={() => setVoiceHelp(false)} onStop={() => { setVoiceHelp(false); input.current?.focus(); }} />

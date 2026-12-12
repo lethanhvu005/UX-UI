@@ -1,4 +1,4 @@
-# Nhận diện rác bằng Gemini — GreenSteps 1.4.0
+# Nhận diện rác bằng Gemini — GreenSteps 1.4.1
 
 ## 1. Cách sử dụng
 
@@ -7,9 +7,9 @@ Mở nút **Quét** ở giữa thanh điều hướng, rồi chụp ảnh hoặc
 Luồng sử dụng:
 
 1. **Chụp/chọn ảnh → xem trước → Quét nhận diện.** Trong lúc xử lý, app hiển thị trạng thái chờ và có nút **Dừng nhận diện**.
-2. Gemini trả về tên vật, nhóm vật liệu, lý do nhận diện, cách xử lý và lưu ý. Khi có một vật rõ và vật liệu được app hỗ trợ, app mở màn kết quả.
+2. Khi nhận diện được một vật rõ và vật liệu được app hỗ trợ, app mở màn kết quả chỉ gồm **Tên vật** và **Loại rác**. Không hiển thị nhãn nhà cung cấp/model, lý do, hướng dẫn dài hoặc độ tin cậy; metadata API vẫn được giữ cho việc xử lý nội bộ.
 3. Nếu ảnh mờ, có nhiều vật, không có rác cần phân loại hoặc vật ngoài nhóm hiện hỗ trợ, app giữ kết quả chưa rõ; bạn có thể chụp lại, chọn ảnh khác hoặc chọn vật liệu thủ công.
-4. Kiểm tra kết quả; dùng **Chọn lại vật liệu** nếu cần. Khối lượng là thông tin không bắt buộc, do bạn nhập sau khi cân; app không đoán khối lượng từ ảnh.
+4. Kiểm tra tên vật và loại rác; dùng **Chọn lại vật liệu** nếu cần. Luồng mới không nhập hoặc đoán khối lượng; bản ghi cũ đã có khối lượng được giữ nguyên.
 5. Nhấn **Xác nhận phân loại · +5 điểm** để lưu. Mỗi ID lượt phân loại chỉ được cộng điểm một lần. Chụp ảnh, gọi Gemini hoặc mở màn kết quả chưa cộng điểm.
 
 Khi đổi ảnh, rời màn hoặc dừng nhận diện, yêu cầu hiện tại được hủy; phản hồi về muộn không thay kết quả của ảnh mới. Chọn thủ công vẫn dùng được khi không có Internet hoặc khi máy chủ không nhận diện được ảnh.
@@ -18,7 +18,7 @@ Kết quả AI là gợi ý để người dùng kiểm tra. `confidence` chỉ 
 
 ## 2. Chạy trên máy của bạn
 
-Dùng mã nguồn 1.4.0. Giữ file **`.env.local`** đã được cấu hình ở cùng cấp với `package.json`; file đã dùng cho bot vẫn dùng cho nhận diện ảnh, không cần khóa API khác.
+Dùng mã nguồn 1.4.1. Giữ file **`.env.local`** đã được cấu hình ở cùng cấp với `package.json`; file đã dùng cho bot vẫn dùng cho nhận diện ảnh, không cần khóa API khác.
 
 Dừng terminal cũ bằng `Ctrl+C`, rồi chạy:
 
@@ -92,7 +92,7 @@ Hàm này trả về hoặc resolve **đối tượng `result`** theo bảng ở
 
 Khi gửi model để tích hợp, cần kèm định dạng file, danh sách nhãn đúng thứ tự, kích thước input, thứ tự kênh màu, cách chuẩn hóa dữ liệu và thông tin output. Nếu file chỉ là weights/checkpoint, cần cả kiến trúc hoặc mã chạy tương ứng. Định dạng thực tế sẽ quyết định runtime và khả năng chạy trên bản cài hiện tại; chưa chọn runtime khi chưa có file.
 
-Mô hình được đăng ký chỉ là dự phòng. Kết quả mô hình được gắn `provider: trained-model`, hiển thị đúng nguồn và vẫn cần người dùng xác nhận trước khi lưu/cộng điểm.
+Mô hình được đăng ký chỉ là dự phòng. Kết quả mô hình được lưu metadata `provider: trained-model`; giao diện vẫn chỉ hiển thị tên vật và loại rác, rồi chờ người dùng xác nhận trước khi lưu/cộng điểm.
 
 ## 5. API nhận diện
 

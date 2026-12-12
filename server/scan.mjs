@@ -89,17 +89,17 @@ export function normalizeScanResult(value) {
 
 function upstreamError(response, payload) {
   const status = response.status;
-  if (status === 401 || payload?.error?.status === 'UNAUTHENTICATED' || (status === 400 && /api.?key/i.test(payload?.error?.message ?? ''))) return new ApiError(401, 'AUTH_FAILED', 'Khóa Gemini trên máy chủ chưa được chấp nhận.');
-  if (status === 403) return new ApiError(403, 'PERMISSION_DENIED', 'Dự án Gemini chưa được phép nhận diện ảnh.');
-  if (status === 404) return new ApiError(404, 'MODEL_NOT_FOUND', 'Máy chủ chưa truy cập được model Gemini đã cấu hình.');
+  if (status === 401 || payload?.error?.status === 'UNAUTHENTICATED' || (status === 400 && /api.?key/i.test(payload?.error?.message ?? ''))) return new ApiError(401, 'AUTH_FAILED', 'Khóa dịch vụ nhận diện trên máy chủ chưa được chấp nhận.');
+  if (status === 403) return new ApiError(403, 'PERMISSION_DENIED', 'Máy chủ chưa được cấp quyền nhận diện ảnh.');
+  if (status === 404) return new ApiError(404, 'MODEL_NOT_FOUND', 'Máy chủ chưa truy cập được dịch vụ nhận diện đã cấu hình.');
   if (status === 429) {
     const value = response.headers?.get?.('retry-after');
     const seconds = Number(value);
     const date = Date.parse(value);
     const retryAfter = value && Number.isFinite(seconds) ? seconds : Number.isFinite(date) ? Math.max(1, (date - Date.now()) / 1000) : 30;
-    return new ApiError(429, 'RATE_LIMITED', 'Gemini đang giới hạn lượt nhận diện. Hãy chờ rồi thử lại.', retryAfter);
+    return new ApiError(429, 'RATE_LIMITED', 'Dịch vụ đang giới hạn lượt nhận diện. Hãy chờ rồi thử lại.', retryAfter);
   }
-  return new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Gemini chưa xử lý được ảnh lúc này. Hãy thử lại sau.');
+  return new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Chưa xử lý được ảnh lúc này. Hãy thử lại sau.');
 }
 
 async function readUpstream(response) {
@@ -130,8 +130,8 @@ async function readUpstream(response) {
 export async function recognizeScan(body, { apiKey, model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, signal } = {}) {
   if (signal?.aborted) throw cancelled();
   const input = validateScan(body);
-  if (!apiKey?.trim()) throw new ApiError(503, 'KEY_MISSING', 'Máy chủ chưa có khóa Gemini để nhận diện ảnh.');
-  if (!/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(model)) throw new ApiError(500, 'MODEL_NOT_FOUND', 'Tên model Gemini trên máy chủ chưa hợp lệ.');
+  if (!apiKey?.trim()) throw new ApiError(503, 'KEY_MISSING', 'Máy chủ chưa có khóa dịch vụ nhận diện ảnh.');
+  if (!/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(model)) throw new ApiError(500, 'MODEL_NOT_FOUND', 'Cấu hình dịch vụ nhận diện trên máy chủ chưa hợp lệ.');
   const controller = new AbortController();
   let timedOut = false, rejectStopped;
   const stopped = new Promise((_, reject) => { rejectStopped = reject; });
@@ -168,7 +168,7 @@ export async function recognizeScan(body, { apiKey, model = DEFAULT_MODEL, fetch
       if (payload?.promptFeedback?.blockReason || ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'IMAGE_SAFETY'].includes(candidate?.finishReason)) throw new ApiError(422, 'CONTENT_BLOCKED', 'Ảnh này chưa thể được nhận diện. Hãy chọn ảnh chỉ có vật cần phân loại.');
       if (candidate?.finishReason === 'MAX_TOKENS') throw badResponse();
       const text = (Array.isArray(candidate?.content?.parts) ? candidate.content.parts : []).filter(part => !part?.thought && typeof part?.text === 'string').map(part => part.text).join('').trim();
-      if (!text) throw new ApiError(502, 'EMPTY_RESPONSE', 'Gemini chưa trả về kết quả nhận diện. Hãy thử lại.');
+      if (!text) throw new ApiError(502, 'EMPTY_RESPONSE', 'Chưa có kết quả nhận diện. Hãy thử lại.');
       let parsed;
       try { parsed = JSON.parse(text); }
       catch { throw badResponse(); }
@@ -185,7 +185,7 @@ export async function recognizeScan(body, { apiKey, model = DEFAULT_MODEL, fetch
     if (error instanceof ApiError) throw error;
     // Raw fetch errors and provider diagnostics may contain credentials or image
     // data. Only fixed, user-facing messages leave this boundary.
-    throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Không kết nối được Gemini để nhận diện ảnh.');
+    throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Không kết nối được dịch vụ nhận diện ảnh.');
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);

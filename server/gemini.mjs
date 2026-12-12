@@ -51,17 +51,17 @@ function upstreamError(response, payload) {
   const status = response.status;
   const code = payload?.error?.status;
   if (status === 401 || code === 'UNAUTHENTICATED' || (status === 400 && /api.?key/i.test(payload?.error?.message ?? ''))) {
-    return new ApiError(401, 'AUTH_FAILED', 'Google chưa chấp nhận API key. Kiểm tra GEMINI_API_KEY trong .env.local rồi khởi động lại máy chủ.');
+    return new ApiError(401, 'AUTH_FAILED', 'Dịch vụ trò chuyện chưa chấp nhận khóa truy cập. Kiểm tra cấu hình riêng rồi khởi động lại máy chủ.');
   }
-  if (status === 403) return new ApiError(403, 'PERMISSION_DENIED', 'Khóa hiện chưa có quyền gọi Gemini. Kiểm tra quyền API và trạng thái dự án trong Google AI Studio.');
-  if (status === 404) return new ApiError(404, 'MODEL_NOT_FOUND', 'Dự án Google hiện chưa gọi được model đã cấu hình. Kiểm tra quyền dùng gemini-3.5-flash-lite.');
-  if (status === 429) return new ApiError(429, 'RATE_LIMITED', 'Gemini đang giới hạn lượt gọi hoặc đã hết hạn mức. Chờ một chút rồi thử lại.', retrySeconds(response));
-  return new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Gemini chưa trả lời được lúc này. Hãy thử lại sau.');
+  if (status === 403) return new ApiError(403, 'PERMISSION_DENIED', 'Khóa hiện chưa có quyền gọi dịch vụ trò chuyện. Kiểm tra quyền truy cập của máy chủ.');
+  if (status === 404) return new ApiError(404, 'MODEL_NOT_FOUND', 'Máy chủ hiện chưa truy cập được dịch vụ trò chuyện đã cấu hình.');
+  if (status === 429) return new ApiError(429, 'RATE_LIMITED', 'Dịch vụ trò chuyện đang giới hạn lượt gọi hoặc đã hết hạn mức. Chờ một chút rồi thử lại.', retrySeconds(response));
+  return new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Trợ lý chưa trả lời được lúc này. Hãy thử lại sau.');
 }
 
 export async function generateReply(body, { apiKey, model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, signal } = {}) {
   const { contents, requestId } = validateChat(body);
-  if (!apiKey?.trim()) throw new ApiError(503, 'KEY_MISSING', 'Máy chủ chưa có API key. Thêm GEMINI_API_KEY vào .env.local rồi khởi động lại.');
+  if (!apiKey?.trim()) throw new ApiError(503, 'KEY_MISSING', 'Máy chủ chưa có khóa dịch vụ trò chuyện. Kiểm tra cấu hình riêng rồi khởi động lại.');
   if (!/^gemini-[a-zA-Z0-9.-]{1,90}$/.test(model)) throw new ApiError(500, 'MODEL_NOT_FOUND', 'Tên model trên máy chủ không hợp lệ.');
   const controller = new AbortController();
   let timedOut = false;
@@ -80,24 +80,24 @@ export async function generateReply(body, { apiKey, model = DEFAULT_MODEL, fetch
       signal: controller.signal,
     });
     const raw = await response.text();
-    if (raw.length > 1000000) throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Phản hồi Gemini quá lớn. Hãy thử câu hỏi ngắn hơn.');
+    if (raw.length > 1000000) throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Câu trả lời quá dài. Hãy thử câu hỏi ngắn hơn.');
     let payload;
     try { payload = JSON.parse(raw); }
-    catch { throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Máy chủ Gemini trả về dữ liệu không hợp lệ.'); }
+    catch { throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Dịch vụ trò chuyện trả về dữ liệu không hợp lệ.'); }
     if (!response.ok) throw upstreamError(response, payload);
     const candidate = payload.candidates?.[0];
     if (payload.promptFeedback?.blockReason || ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST'].includes(candidate?.finishReason)) {
-      throw new ApiError(422, 'CONTENT_BLOCKED', 'Gemini không trả lời được nội dung này. Bạn hãy diễn đạt lại câu hỏi.');
+      throw new ApiError(422, 'CONTENT_BLOCKED', 'Trợ lý không trả lời được nội dung này. Bạn hãy diễn đạt lại câu hỏi.');
     }
     const text = (candidate?.content?.parts ?? []).filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('').trim();
-    if (!text) throw new ApiError(502, 'EMPTY_RESPONSE', 'Gemini chưa trả về nội dung. Hãy thử lại câu hỏi.');
+    if (!text) throw new ApiError(502, 'EMPTY_RESPONSE', 'Trợ lý chưa trả về nội dung. Hãy thử lại câu hỏi.');
     return { text, model, requestId, truncated: candidate?.finishReason === 'MAX_TOKENS' };
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    if (timedOut) throw new ApiError(504, 'TIMEOUT', 'Gemini phản hồi quá lâu. Hãy kiểm tra mạng rồi thử lại.');
+    if (timedOut) throw new ApiError(504, 'TIMEOUT', 'Trợ lý phản hồi quá lâu. Hãy kiểm tra mạng rồi thử lại.');
     if (signal?.aborted) throw new ApiError(499, 'CANCELLED', 'Đã dừng câu trả lời.');
     // Never forward raw fetch errors: request headers may contain credentials.
-    throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Không kết nối được đến Gemini. Kiểm tra Internet trên máy đang chạy máy chủ.');
+    throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Không kết nối được dịch vụ trò chuyện. Kiểm tra Internet trên máy đang chạy máy chủ.');
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);

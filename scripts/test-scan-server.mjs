@@ -137,7 +137,7 @@ test('A hard deadline and cancellation settle even if fetch, text or stream read
 test('HTTP scan has a larger isolated body limit, preserves chat/auth guards, CORS and health identity', async t => {
   const base = await start(t);
   const health = await (await fetch(`${base}/api/health`)).json();
-  assert.equal(health.service, 'greensteps-gemini'); assert.equal(health.version, '1.4.0');
+  assert.equal(health.service, 'greensteps-gemini'); assert.equal(health.version, '1.4.1');
   // Padding proves the scan route can receive a body larger than chat/auth's
   // limit while the actual encoded image remains a valid fixture.
   const largerBody = { ...request, padding: 'x'.repeat(BODY_LIMIT) };

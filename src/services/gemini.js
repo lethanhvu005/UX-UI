@@ -1,23 +1,23 @@
 // The mobile/web client talks only to the GreenSteps gateway. The Gemini API
 // key stays on that server and is never part of the JavaScript app bundle.
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-export const GEMINI_LABEL = 'Gemini 3.5 Flash-Lite';
+export const GEMINI_LABEL = 'Trợ lý sống xanh';
 const API_PORT = 8787;
 const MAX_CONTEXT_CHARS = 12000;
 const MESSAGES = {
   CONFIGURATION: 'Chưa có địa chỉ máy chủ bot phù hợp. Kiểm tra cấu hình kết nối của ứng dụng.',
   NETWORK: 'Chưa kết nối được máy chủ bot. Kiểm tra mạng, giữ máy tính chạy GreenSteps rồi thử lại.',
-  TIMEOUT: 'Gemini đang phản hồi chậm. Bạn có thể thử gửi lại câu hỏi.',
+  TIMEOUT: 'Trợ lý đang phản hồi chậm. Bạn có thể thử gửi lại câu hỏi.',
   ABORTED: 'Đã dừng lượt trả lời này.',
   CANCELLED: 'Đã dừng lượt trả lời này.',
-  CONTENT_BLOCKED: 'Gemini chưa thể trả lời câu hỏi này. Hãy mô tả rõ vật liệu và cách bạn muốn xử lý.',
-  KEY_MISSING: 'Máy chủ chưa có khóa Gemini. Thêm khóa vào cấu hình riêng của máy chủ rồi thử lại.',
-  AUTH_FAILED: 'Khóa Gemini trên máy chủ chưa được chấp nhận. Kiểm tra lại khóa trong cấu hình riêng.',
-  PERMISSION_DENIED: 'Dự án Gemini chưa được phép gửi yêu cầu này. Kiểm tra quyền truy cập của khóa và dự án.',
-  MODEL_NOT_FOUND: 'Dự án Gemini chưa truy cập được Gemini 3.5 Flash-Lite. Kiểm tra quyền sử dụng model.',
-  RATE_LIMITED: 'Đã chạm giới hạn lượt gọi Gemini. Chờ một chút rồi thử lại.',
-  UPSTREAM_UNAVAILABLE: 'Dịch vụ Gemini đang tạm thời không khả dụng. Vui lòng thử lại sau.',
-  EMPTY_RESPONSE: 'Gemini chưa trả về nội dung. Thử diễn đạt câu hỏi rõ hơn hoặc gửi lại.',
+  CONTENT_BLOCKED: 'Trợ lý chưa thể trả lời câu hỏi này. Hãy mô tả rõ vật liệu và cách bạn muốn xử lý.',
+  KEY_MISSING: 'Dịch vụ trò chuyện chưa được cấu hình. Vui lòng thử lại sau.',
+  AUTH_FAILED: 'Dịch vụ trò chuyện chưa xác thực được. Vui lòng thử lại sau.',
+  PERMISSION_DENIED: 'Dịch vụ trò chuyện chưa được cấp quyền truy cập. Vui lòng thử lại sau.',
+  MODEL_NOT_FOUND: 'Dịch vụ trò chuyện hiện chưa sẵn sàng. Vui lòng thử lại sau.',
+  RATE_LIMITED: 'Đã chạm giới hạn lượt trò chuyện. Chờ một chút rồi thử lại.',
+  UPSTREAM_UNAVAILABLE: 'Dịch vụ trò chuyện đang tạm thời không khả dụng. Vui lòng thử lại sau.',
+  EMPTY_RESPONSE: 'Trợ lý chưa trả về nội dung. Thử diễn đạt câu hỏi rõ hơn hoặc gửi lại.',
   BAD_RESPONSE: 'Máy chủ bot trả về dữ liệu chưa hợp lệ. Vui lòng thử lại.',
   INVALID_REQUEST: 'Câu hỏi hoặc lịch sử hội thoại chưa hợp lệ. Hãy rút ngắn câu hỏi và thử lại.',
 };

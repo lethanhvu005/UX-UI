@@ -1,6 +1,8 @@
-# Trạng thái triển khai GreenSteps 1.4.0 — 12/12/2026
+# Trạng thái triển khai GreenSteps 1.4.1 — 12/12/2026
 
 ## Kết quả bản cập nhật
+
+Bản **1.4.1** rút gọn kết quả quét còn **Tên vật** và **Loại rác**, bỏ nhãn nhà cung cấp/model cùng các phần giải thích dài và nhập khối lượng khỏi luồng quét. Nhãn, lời chào và lỗi cố định của RecycleBot cũng dùng tên chung. Giữ xử lý nhận diện, hủy/thử lại, sửa loại vật liệu, lưu lịch sử và cộng điểm; không thay metadata kỹ thuật/API hoặc nội dung người dùng đã viết.
 
 Bản 1.4.0 bổ sung **nhận diện ảnh rác qua Gemini**, chuẩn bị điểm tích hợp mô hình được train sau này, đổi 40 tên địa điểm trên bản đồ và làm nút Google có thể bấm để xử lý đúng môi trường chạy app. Giữ các luồng tài khoản, bản đồ, trò chơi và RecycleBot đã triển khai trước đó.
 
@@ -14,13 +16,13 @@ Các phần đối chiếu thiết kế gần nhất là icon thùng từ tài n
 
 ## 1. Nhận diện ảnh đã triển khai
 
-| Phần | Hành vi của bản 1.4.0 |
+| Phần | Hành vi hiện tại |
 | --- | --- |
 | Chụp/chọn ảnh | Camera hoặc thư viện ảnh thật; mở ảnh xem trước. Chưa gửi ảnh chỉ vì chụp/chọn. |
 | Quét | Người dùng bấm **Quét nhận diện**, app xử lý ảnh và gọi gateway; có trạng thái chờ, dừng nhận diện, đổi ảnh, chụp lại và chọn thủ công. |
 | Xử lý ảnh | Giới hạn cạnh 1600 px, mã hóa lại thành JPEG tối đa 3 MiB; giữ ảnh gốc cho preview/lịch sử. Không chuyển URI/EXIF nguồn vào yêu cầu API. |
 | Gemini | `/api/scan` dùng khóa riêng phía Node, model mặc định `gemini-3.5-flash-lite`, inline image và JSON schema. Kiểm tra độc lập định dạng ảnh và cấu trúc kết quả. |
-| Kết quả | Hiển thị tên vật, nhóm vật liệu, lý do, hướng dẫn, lưu ý và nguồn. Không báo phần trăm độ chính xác chưa được kiểm định. |
+| Kết quả | Chỉ hiển thị tên vật và loại rác. Giữ nút sửa vật liệu và xác nhận; không hiển thị model/nhà cung cấp, lý do, hướng dẫn dài hoặc ô nhập khối lượng. Metadata nguồn vẫn được lưu nội bộ, khối lượng của lịch sử cũ không bị xóa. |
 | Ảnh chưa rõ/ngoài nhóm | Giữ `uncertain`, `not_waste` hoặc `unknown`; không ép vào vật liệu cụ thể. Có chụp lại/chọn thủ công. |
 | Ưu tiên | Mọi kết quả Gemini hợp lệ được giữ, kể cả “chưa chắc” hoặc “không có rác”. Mô hình dự phòng không ghi đè và không được gọi trong trường hợp này. |
 | Model được train sau | Có `registerTrainedWasteModel({ id, predict })`; chỉ gọi model thực sự đã đăng ký khi Gemini gặp lỗi thuộc nhóm được phép dự phòng. **Chưa có file model/runtime local thực tế trong bản bàn giao.** |
@@ -55,7 +57,16 @@ Expo xác nhận thư viện Google Sign-In dùng native code cần development 
 - Giữ ba trò chơi, quy tắc cộng điểm, phần thưởng minh họa, hoạt động, sổ tay, tin tức, thông báo cục bộ, ảnh và ghi âm. Trò chơi chưa có multiplayer qua mạng; phiếu quà chưa kết nối nhà cung cấp thật.
 - Giữ icon thùng Figma và nút quét trắng/khung đen với đường lõm, khoảng đệm safe area cho thẻ và nút chỉ đường.
 
-## 4. Kiểm chứng nguồn tích hợp 1.4.0
+## 4. Kiểm chứng bản sửa giao diện 1.4.1
+
+- Kiểm tra cú pháp đạt cho 54 file nguồn; xuất web thành công.
+- 40 kiểm tra liên quan về điểm, client/server nhận diện và client/gateway trò chuyện đã đạt. Kiểm tra health được cập nhật theo phiên bản 1.4.1 và chạy lại nhóm server đạt 8/8.
+- Chromium 375 × 667: kết quả chỉ có tên vật/loại rác, không hiện nhãn nhà cung cấp/model hoặc nội dung lý do/hướng dẫn dài từ phản hồi. Kiểm tra ảnh chưa rõ và lỗi cấu hình dùng thông báo chung.
+- Chọn ảnh chưa upload; bấm Quét mới gửi. Sửa vật liệu, lưu cộng 5 điểm một lần, đi bản đồ/quay lại và mở lịch sử vẫn đúng. Bản ghi lịch sử cũ có khối lượng được giữ nguyên; bản ghi mới không nhập hay đoán khối lượng.
+- RecycleBot dùng nhãn chung; lời chào/lỗi có mã lỗi lưu từ bản cũ được hiển thị bằng chữ mới, nội dung người dùng viết được giữ nguyên.
+- Kiểm tra giao diện dùng phản hồi API mô phỏng. Bản sửa chữ/giao diện này không gọi lại API thật hoặc nghiệm thu thiết bị native; kiểm chứng nền bên dưới vẫn được ghi đúng phiên bản.
+
+### Kiểm chứng nền 1.4.0 trước bản sửa giao diện
 
 | Nhóm | Kết quả đã ghi nhận |
 | --- | --- |

@@ -9,7 +9,7 @@ import { C, z, shadow } from '../theme';
 import { Btn, Congrats, Icon, Img, Overlay, Press, Screen, Scroll, Txt, YellowText } from '../ui';
 import { useNav, useStore } from '../nav';
 import { persistMedia } from '../services/media';
-import { materialFor, newScanId, parseWeight, SCAN_MATERIALS } from '../services/scanning';
+import { materialFor, newScanId, SCAN_MATERIALS } from '../services/scanning';
 import { recognizeWastePhoto } from '../services/wasteRecognition';
 
 // Scan introduction (205:9581). Original Figma artwork and green card retained.
@@ -32,12 +32,12 @@ export function ScanIntro() {
           <Press label="Chọn loại rác thủ công" onPress={() => nav.go('camera', { manual: true })} style={{ padding: z(14) }}><Txt s={14} w="600" c={C.greenDeep}>Chọn loại rác thủ công</Txt></Press>
         </View>
         <View style={st.bubble}>
-          <Txt s={14} center>Chụp hoặc chọn ảnh, nhấn Quét để nhận diện và xem hướng dẫn phân loại.</Txt>
+          <Txt s={14} center>Chụp hoặc chọn ảnh để biết tên vật và loại rác.</Txt>
           <View style={st.bubbleTail} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: z(34), marginTop: z(24), gap: z(14) }}>
           <Img name="mascot_bin" style={{ width: z(52), height: z(66) }} mode="contain" />
-          <Txt s={12} c="#51624e" style={{ flex: 1, lineHeight: z(18) }}>Ảnh được gửi tới Google Gemini khi bạn nhấn Quét. Bạn kiểm tra kết quả và xác nhận trước khi lưu.</Txt>
+          <Txt s={12} c="#51624e" style={{ flex: 1, lineHeight: z(18) }}>Nhấn Quét để nhận diện. Kiểm tra tên vật và loại rác rồi xác nhận.</Txt>
         </View>
         {recent.length > 0 && <View style={{ marginHorizontal: z(24), marginTop: z(26) }}>
           <Txt s={18} w="700" c={C.greenDeep}>Lần phân loại gần đây</Txt>
@@ -46,7 +46,7 @@ export function ScanIntro() {
             if (!material) return null;
             return <Press key={scan.id} label={`Xem ${scan.label || material.name}`} onPress={() => nav.go('scanResult', { scanId: scan.id, materialId: scan.materialId, imageUri: scan.imageUri, weightKg: scan.weightKg, recognition: scan.recognition, source: 'history' })} style={st.recentRow}>
               <Img name={material.img} style={{ width: z(44), height: z(44), borderRadius: z(8) }} />
-              <View style={{ flex: 1 }}><Txt s={14} w="600">{scan.recognition?.result?.status === 'identified' && scan.recognition.result.materialId === scan.materialId ? scan.recognition.result.itemName || material.name : material.name}</Txt><Txt s={11} c="#687766" style={{ marginTop: z(3) }}>{material.categoryLabel}{scan.weightKg ? ` · ${scan.weightKg} kg` : ''}</Txt></View>
+              <View style={{ flex: 1 }}><Txt s={14} w="600">{scan.recognition?.result?.status === 'identified' && scan.recognition.result.materialId === scan.materialId ? scan.recognition.result.itemName || material.name : material.name}</Txt><Txt s={11} c="#687766" style={{ marginTop: z(3) }}>{material.categoryLabel}</Txt></View>
               <Icon name="checkmark-circle" size={20} color={C.green} /><Icon name="chevron-forward" size={18} color="#888" />
             </Press>;
           })}
@@ -231,12 +231,15 @@ export function Camera() {
           </View>
           <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: z(8) }}>
             {imageUri && <Image source={{ uri: imageUri }} style={st.previewThumb} resizeMode="contain" />}
-            {analyzing ? <View accessibilityRole="progressbar" accessibilityLabel="Đang nhận diện ảnh" style={st.recognitionProgress}><ActivityIndicator size="large" color={C.green} /><Txt s={14} center style={{ marginTop: z(12), lineHeight: z(21) }}>Đang xem ảnh và tìm cách phân loại phù hợp…</Txt></View> : recognition ? <>
-              <Txt s={14} w="600" style={{ marginTop: z(12), lineHeight: z(21) }}>{recognition.result.status === 'not_waste' ? 'Ảnh chưa cho thấy rác cần phân loại.' : 'Chưa đủ thông tin để chọn vật liệu chính xác.'}</Txt>
-              <RecognitionDetails recognition={recognition} showItem />
+            {analyzing ? <View accessibilityRole="progressbar" accessibilityLabel="Đang nhận diện ảnh" style={st.recognitionProgress}><ActivityIndicator size="large" color={C.green} /><Txt s={14} center style={{ marginTop: z(12), lineHeight: z(21) }}>Đang nhận diện vật và loại rác…</Txt></View> : recognition ? <>
+              <Txt s={12} c="#687766" style={{ marginTop: z(12) }}>Tên vật</Txt>
+              <Txt s={18} w="700" style={{ marginTop: z(5) }}>{recognition.result.itemName || 'Chưa xác định'}</Txt>
+              <Txt s={12} c="#687766" style={{ marginTop: z(12) }}>Loại rác</Txt>
+              <Txt s={16} w="600" c={C.greenDeep} style={{ marginTop: z(5) }}>{recognition.result.status === 'not_waste' ? 'Không thấy rác cần phân loại' : 'Chưa xác định'}</Txt>
+              <Txt s={12} c="#687766" style={{ marginTop: z(10), lineHeight: z(18) }}>Bạn có thể chụp lại hoặc chọn loại rác thủ công.</Txt>
             </> : <Txt s={13} c="#586653" style={{ marginTop: z(12), lineHeight: z(19) }}>Để một vật rõ trong ảnh, đủ ánh sáng và ít vật che khuất.</Txt>}
             {error ? <Txt s={12} c="#a73d27" accessibilityRole="alert" style={{ marginTop: z(10), lineHeight: z(18) }}>{error}</Txt> : null}
-            <Txt s={11} c="#687766" center style={{ marginTop: z(12), lineHeight: z(17) }}>Ảnh được gửi tới Google Gemini khi bạn nhấn Quét. Bạn xác nhận kết quả trước khi lưu.</Txt>
+            <Txt s={11} c="#687766" center style={{ marginTop: z(12), lineHeight: z(17) }}>Ảnh được gửi đi để nhận diện khi bạn nhấn Quét.</Txt>
           </ScrollView>
           {analyzing ? <Btn title="Dừng nhận diện" onPress={cancelRecognition} bg="#e5f3df" color={C.greenDeep} h={46} s={14} style={{ marginTop: z(12) }} /> : <Btn title={recognition || error ? 'Quét lại' : 'Quét nhận diện'} onPress={scanPhoto} disabled={busy || !imageUri} h={48} s={15} icon={<Icon name="scan-outline" size={20} color={C.white} />} style={{ marginTop: z(12) }} />}
           <View style={st.previewActions}><Press label="Chọn ảnh khác" onPress={pickImage} disabled={busy} style={st.previewAction}><Txt s={12} w="600" c={C.greenDeep} center>{busy ? 'Đang mở…' : 'Chọn ảnh khác'}</Txt></Press><Press label="Chụp lại ảnh" onPress={returnToCamera} disabled={busy} style={st.previewAction}><Txt s={12} w="600" c={C.greenDeep} center>Chụp lại</Txt></Press></View>
@@ -251,7 +254,7 @@ export function Camera() {
           </View>
           <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: z(6) }}>
             {imageUri && <Image source={{ uri: imageUri }} style={st.photoThumb} resizeMode="cover" />}
-            <Txt s={13} c="#586653" style={{ marginTop: z(10), lineHeight: z(19) }}>Chọn vật liệu bạn nhìn thấy để nhận hướng dẫn phù hợp.</Txt>
+            <Txt s={13} c="#586653" style={{ marginTop: z(10), lineHeight: z(19) }}>Chọn vật liệu để xác định loại rác.</Txt>
             {error ? <Txt s={12} c="#a73d27" accessibilityRole="alert" style={{ marginTop: z(8) }}>{error}</Txt> : null}
             <TextInput value={filter} onChangeText={setFilter} placeholder="Tìm nhựa, giấy, pin…" placeholderTextColor="#81917c" style={st.searchInput} accessibilityLabel="Tìm loại vật liệu" />
             {materials.map(item => <Press key={item.id} label={`Chọn ${item.name}`} onPress={() => confirmMaterial(item)} disabled={busy} style={st.materialRow}>
@@ -281,19 +284,6 @@ function recognitionSnapshot(value) {
       reason: text(result.reason, 600), instructions: lines(result.instructions, 5), warnings: lines(result.warnings, 4),
     },
   };
-}
-
-function RecognitionDetails({ recognition, showItem = false, showInstructions = true }) {
-  if (!recognition) return null;
-  const result = recognition.result;
-  return <View style={st.aiDetails}>
-    <Txt s={12} w="600" c={C.greenDeep}>{recognition.provider === 'gemini' ? 'Gợi ý từ Gemini' : 'Gợi ý từ mô hình nhận diện'}</Txt>
-    {showItem && !!result.itemName && <Txt s={17} w="700" style={{ marginTop: z(7) }}>{result.itemName}</Txt>}
-    {!!result.reason && <Txt s={13} style={{ marginTop: z(8), lineHeight: z(20) }}>{result.reason}</Txt>}
-    {showInstructions && result.instructions.map((line, index) => <Txt key={`step-${index}`} s={13} style={{ marginTop: z(7), lineHeight: z(20) }}>{index + 1}. {line}</Txt>)}
-    {showInstructions && result.warnings.map((line, index) => <Txt key={`warning-${index}`} s={12} c="#9d3d22" style={{ marginTop: z(8), lineHeight: z(19) }}>Lưu ý: {line}</Txt>)}
-    <Txt s={11} c="#687766" style={{ marginTop: z(10), lineHeight: z(17) }}>{result.confidence === 'low' ? 'Ảnh chưa đủ rõ; hãy kiểm tra lại vật liệu hoặc chụp ảnh khác.' : 'Kết quả AI là gợi ý. Kiểm tra vật liệu và nhãn tiếp nhận trước khi lưu.'}</Txt>
-  </View>;
 }
 
 // Shared loading artwork is also used by CreatePost; preserve its export.
@@ -332,30 +322,26 @@ export function ScanResult() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [photoFailed, setPhotoFailed] = useState(false);
-  const initialWeight = savedScan ? savedScan.weightKg : params.weightKg;
-  const [weight, setWeight] = useState(initialWeight != null ? String(initialWeight) : '');
   const claimed = !!savedScan;
   const operation = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const claim = async () => {
     if (operation.current || claimed || !material || !params.scanId) return;
-    const parsed = parseWeight(weight);
-    if (!parsed.ok) { setError(parsed.error); return; }
     operation.current = true;
     setBusy(true);
     setError('');
     try {
       const savedImageUri = imageUri ? await persistMedia(imageUri) : null;
       if (!mounted.current) return;
-      const result = await store.recordScan({ id: params.scanId, materialId: material.id, label: (itemTitle || material.name).toLocaleLowerCase('vi'), category: material.category, weightKg: parsed.value, imageUri: savedImageUri, source: params.source ?? 'manual', ...(recognition ? { recognition, materialCorrected: !followsSuggestion } : {}) });
+      const result = await store.recordScan({ id: params.scanId, materialId: material.id, label: (itemTitle || material.name).toLocaleLowerCase('vi'), category: material.category, weightKg: null, imageUri: savedImageUri, source: params.source ?? 'manual', ...(recognition ? { recognition, materialCorrected: !followsSuggestion } : {}) });
       if (!mounted.current) return;
       if (result?.ok && result.persisted !== false) setDone(true);
       else setError(result?.message || result?.reason || 'Chưa lưu được lần phân loại. Hãy thử lại.');
     } catch { if (mounted.current) setError('Không lưu được dữ liệu. Vui lòng thử lại.'); }
     finally { operation.current = false; if (mounted.current) setBusy(false); }
   };
-  if (!material || !params.scanId) return <Screen active={null}><View style={{ padding: z(30), alignItems: 'center', gap: z(18), marginTop: z(60) }}><Icon name="scan-outline" size={60} color={C.green} /><Txt s={22} w="700" center>Chưa có kết quả phân loại</Txt><Txt s={14} center>Chụp ảnh hoặc chọn vật liệu để xem hướng dẫn.</Txt><Btn title="Bắt đầu phân loại" onPress={() => nav.replace('camera')} /></View></Screen>;
+  if (!material || !params.scanId) return <Screen active={null}><View style={{ padding: z(30), alignItems: 'center', gap: z(18), marginTop: z(60) }}><Icon name="scan-outline" size={60} color={C.green} /><Txt s={22} w="700" center>Chưa có kết quả phân loại</Txt><Txt s={14} center>Chụp ảnh hoặc chọn vật liệu để xác định loại rác.</Txt><Btn title="Bắt đầu phân loại" onPress={() => nav.replace('camera')} /></View></Screen>;
   return (
     <Screen bg="#d6f0b8" topBg={C.green} light active={null}>
       <LinearGradient colors={[C.green, '#d6f0b8', '#eefbdc']} style={StyleSheet.absoluteFill} />
@@ -366,17 +352,17 @@ export function ScanResult() {
       <Scroll contentStyle={{ paddingHorizontal: z(18), alignItems: 'center' }} keyboardShouldPersistTaps="handled">
         <View style={st.product}>
           {imageUri && !photoFailed ? <Image source={{ uri: imageUri }} onError={() => setPhotoFailed(true)} style={{ width: z(78), height: z(88), borderRadius: z(8) }} resizeMode="cover" /> : <Img name={material.img} style={{ width: z(78), height: z(88) }} mode="contain" />}
-          <View style={{ flex: 1, marginLeft: z(18) }}><Txt s={22} w="700">{itemTitle}</Txt><Txt s={15} c={material.category === 'hazardous' ? '#b24021' : C.greenDeep} style={{ marginTop: z(7) }}>{material.name} · {material.categoryLabel}</Txt><Txt s={11} c="#75836c" style={{ marginTop: z(7) }}>{claimed ? 'Đã được bạn xác nhận' : recognition ? 'Kiểm tra kết quả trước khi xác nhận' : 'Vật liệu bạn đã chọn'}</Txt></View>
+          <View style={{ flex: 1, marginLeft: z(18) }}><Txt s={12} c="#687766">Tên vật</Txt><Txt s={22} w="700" style={{ marginTop: z(7) }}>{itemTitle}</Txt></View>
         </View>
-        {recognition && <View style={st.aiCard}><RecognitionDetails recognition={recognition} showItem={!followsSuggestion} showInstructions={followsSuggestion} />{!followsSuggestion && <Txt s={12} c="#687766" style={{ marginTop: z(10), lineHeight: z(18) }}>Bạn đã chọn lại vật liệu: {material.name}. Hướng dẫn bên dưới dùng theo lựa chọn của bạn.</Txt>}</View>}
+        <View style={st.categoryCard}>
+          <Txt s={12} c="#687766">Loại rác</Txt>
+          <Txt s={22} w="700" c={material.category === 'hazardous' ? '#b24021' : C.greenDeep} style={{ marginTop: z(7) }}>{material.categoryLabel}</Txt>
+        </View>
         {!claimed && <Press label="Sửa loại vật liệu" onPress={() => setChangingMaterial(true)} disabled={busy} style={{ padding: z(12), alignSelf: 'flex-end' }}><Txt s={13} w="600" c={C.greenDeep}>Chọn lại vật liệu</Txt></Press>}
-        {[['leaf-outline', followsSuggestion ? 'Lưu ý theo vật liệu' : 'Phân loại', material.handling], ['water-outline', 'Chuẩn bị', material.desc], ['bulb-outline', 'Mẹo hữu ích', material.tips.join('\n')]].map(([icon, label, text]) => <View key={label} style={st.tip}><View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8), marginBottom: z(7) }}><Icon name={icon} size={20} color={C.greenDeep} /><Txt s={15} w="700" c={C.greenDeep}>{label}</Txt></View><Txt s={13} style={{ lineHeight: z(20) }}>{text}</Txt></View>)}
-        <Txt s={11} c="#56684d" center style={{ marginTop: z(14), lineHeight: z(17) }}>Làm theo nhãn phân loại tại nơi thu gom; màu thùng có thể khác giữa các địa điểm.</Txt>
-        <View style={st.weightCard}><Txt s={14} w="600">Khối lượng thực tế (không bắt buộc)</Txt><View style={{ flexDirection: 'row', alignItems: 'center', gap: z(12), marginTop: z(10) }}><TextInput value={weight} onChangeText={value => { setWeight(value); setError(''); }} editable={!claimed && !busy} keyboardType="decimal-pad" placeholder="Ví dụ 0,25" placeholderTextColor="#86927f" accessibilityLabel="Khối lượng rác tính bằng kg" style={[st.searchInput, { flex: 1, marginTop: 0 }]} /><Txt s={15}>kg</Txt></View><Txt s={11} c="#718368" style={{ marginTop: z(6) }}>Để trống nếu chưa cân. Khối lượng không được tự ước tính từ ảnh.</Txt></View>
         {error ? <Txt s={13} c="#9f3020" accessibilityRole="alert" style={{ marginTop: z(12) }}>{error}</Txt> : null}
         <Btn title={busy ? 'Đang lưu…' : claimed ? 'Đã ghi nhận lần phân loại này' : 'Xác nhận phân loại · +5 điểm'} onPress={claim} disabled={busy || claimed} radius={12} h={52} s={14} w="700" style={st.actionBtn} />
         <Btn title="Tìm điểm thu gom" onPress={() => nav.go('map', { category: material.category })} bg="#f3fae8" color={C.greenDeep} radius={12} h={46} s={14} style={[st.actionBtn, { marginTop: z(12) }]} />
-        <View style={{ flexDirection: 'row', gap: z(8), marginTop: z(10) }}><Press label="Xem sổ tay" onPress={() => nav.go('handbookItem', { id: material.id })} style={{ padding: z(14) }}><Txt s={13} w="600" c={C.greenDeep}>Xem sổ tay</Txt></Press><Press label="Phân loại tiếp" onPress={() => nav.replace('camera')} style={{ padding: z(14) }}><Txt s={13} w="600" c={C.greenDeep}>Phân loại tiếp</Txt></Press></View>
+        <Press label="Phân loại tiếp" onPress={() => nav.replace('camera')} style={{ padding: z(14), marginTop: z(10) }}><Txt s={13} w="600" c={C.greenDeep}>Phân loại tiếp</Txt></Press>
       </Scroll>
       <Overlay visible={changingMaterial} onClose={() => setChangingMaterial(false)}>
         <View style={st.chooseCard}>
@@ -417,14 +403,11 @@ const st = StyleSheet.create({
   recognitionProgress: { alignItems: 'center', paddingVertical: z(18), paddingHorizontal: z(8) },
   previewActions: { flexDirection: 'row', gap: z(8), marginTop: z(8) },
   previewAction: { flex: 1, minHeight: z(40), padding: z(10), justifyContent: 'center', borderWidth: 1, borderColor: '#dce8d4', borderRadius: z(12) },
-  aiDetails: { width: '100%', marginTop: z(10) },
-  aiCard: { width: '100%', borderRadius: z(15), backgroundColor: '#f7fff0', borderWidth: 1, borderColor: '#c8d8c0', padding: z(16), marginTop: z(8) },
+  categoryCard: { width: '100%', borderRadius: z(15), backgroundColor: '#f7fff0', borderWidth: 1, borderColor: '#c8d8c0', padding: z(18), marginTop: z(8) },
   materialRow: { flexDirection: 'row', gap: z(12), alignItems: 'center', minHeight: z(66), paddingVertical: z(8), borderBottomWidth: 1, borderBottomColor: '#e7eddf' },
   searchInput: { minHeight: z(46), borderWidth: 1, borderColor: '#cadbc1', backgroundColor: '#f7fbf3', borderRadius: z(10), paddingHorizontal: z(13), paddingVertical: z(10), fontSize: z(14), color: '#23321c', marginTop: z(14) },
   loading: { width: z(311), maxWidth: '100%', height: z(370), borderRadius: z(20), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   product: { width: '100%', minHeight: z(120), marginTop: z(12), marginBottom: z(8), borderRadius: z(14), backgroundColor: C.white, borderWidth: 1, borderColor: '#bdd5a9', flexDirection: 'row', alignItems: 'center', padding: z(18) },
-  tip: { width: '100%', minHeight: z(78), borderRadius: z(15), backgroundColor: '#f2fbea', borderWidth: 1, borderColor: '#c8d8c0', padding: z(16), marginTop: z(14) },
-  weightCard: { width: '100%', backgroundColor: '#f5fbed', borderRadius: z(14), padding: z(16), marginTop: z(20) },
   actionBtn: { width: '100%', marginTop: z(20), ...shadow(3, 4, 0.15) },
   congrats: { width: z(320), maxWidth: '100%', borderRadius: z(30), backgroundColor: '#f6fde8', alignItems: 'center', paddingVertical: z(36), paddingHorizontal: z(24) },
 });

@@ -1,4 +1,6 @@
-# GreenSteps 1.4 — Nhận diện rác qua ảnh với Gemini
+# GreenSteps 1.4.1 — Nhận diện và phân loại rác
+
+Bản **1.4.1** rút gọn màn kết quả còn **Tên vật** và **Loại rác**. Không hiển thị tên nhà cung cấp, model, lý do nhận diện hoặc hướng dẫn dài trong luồng quét; các nhãn/lỗi cố định của RecycleBot cũng dùng cách gọi chung. Giữ nút chọn lại vật liệu và xác nhận lưu; lượt mới không yêu cầu nhập khối lượng, dữ liệu lịch sử cũ được giữ.
 
 Bản **1.4** bổ sung **Quét nhận diện**: chọn/chụp ảnh, nhấn Quét, Gemini 3.5 Flash-Lite phân tích ảnh ở phía máy chủ và trả lại tên vật, nhóm vật liệu, cách xử lý. Người dùng kiểm tra/chỉnh loại rác trước khi xác nhận lưu và cộng điểm. Gemini là nguồn ưu tiên; đã chuẩn bị giao diện kết nối mô hình được huấn luyện riêng, nhưng chưa có file model để chạy. Xem [Nhận diện ảnh và tích hợp model](docs/NHAN_DIEN_RAC_GEMINI.md).
 
@@ -87,7 +89,7 @@ Lệnh này gọi thật model `gemini-3.5-flash-lite`, có sử dụng hạn m�
 | Khóa ứng dụng | Mật mã 6 số, xác minh mật khẩu khi bật/tắt, khóa khi rời app, mở khóa hoặc quay lại đăng nhập |
 | Hồ sơ | Tên, ngày sinh, quốc gia, avatar từ thư viện, lịch sử đăng nhập và điểm cá nhân |
 | Giao diện | Chế độ tối cho các thành phần dùng chung, nút có trạng thái chờ/vô hiệu, thông báo lỗi, khung web tối đa 480 px |
-| Camera / phân loại | Camera/thư viện ảnh thật, xử lý quyền, xem trước rồi nhấn Quét; Gemini nhận diện ảnh và đưa hướng dẫn, xử lý ảnh không rõ/lỗi/hủy/thử lại, chọn sửa thủ công; nhập khối lượng nếu có, lưu ảnh/kết quả và cộng điểm một lần |
+| Camera / phân loại | Camera/thư viện ảnh thật, xử lý quyền, xem trước rồi nhấn Quét; nhận diện tên vật và loại rác, xử lý ảnh không rõ/lỗi/hủy/thử lại, chọn sửa thủ công; lưu ảnh/kết quả và cộng điểm một lần |
 | Bản đồ | 5 loại icon thùng/điểm thu gom, cụm điểm và chọn điểm trùng tọa độ; tìm vật liệu/tên/địa chỉ; 9 nhóm vật liệu, lọc loại/khoảng cách/đã lưu/ghi nhận; GPS, thêm/sửa/xóa địa điểm riêng, ghi nhận có thể dùng/đầy/hỏng/không còn; giữ tuyến ô tô và tối đa 3 điểm dừng |
 | Thống kê | Biểu đồ và bảng từ các lượt phân loại đã lưu, khối lượng người dùng nhập, số lượt theo tuần, mục tiêu tuần chỉnh được |
 | Phần thưởng | Điểm danh theo ngày thật, chuỗi ngày, chống nhận lặp, kiểm tra số dư, đổi quà, phiếu quà đã lưu, nhắc hằng ngày |
