@@ -63,7 +63,7 @@ function taggedMaterials(tags) {
   }
   return accepted;
 }
-const serviceLabels = { discovery: 'Nguồn điểm thu gom OSM', address: 'Dịch vụ tìm địa chỉ', route: 'Dịch vụ vẽ đường ô tô', map: 'Dịch vụ bản đồ' };
+const serviceLabels = { discovery: 'Nguồn điểm thu gom OSM', address: 'Dịch vụ tìm địa chỉ', route: 'Dịch vụ vẽ đường', map: 'Dịch vụ bản đồ' };
 const timeNow = options => typeof options?.now === 'function' ? options.now() : Date.now();
 const boundedTimeout = (value, fallback) => Number.isFinite(Number(value)) && Number(value) > 0 ? Math.max(1, Math.min(Math.round(Number(value)), fallback)) : fallback;
 
@@ -79,7 +79,7 @@ function mapError(code, service = 'map', extra = {}) {
     invalid_response: `${label} trả dữ liệu không hợp lệ. Chưa thể xác định địa điểm từ phản hồi này.`,
     too_large: `${label} trả quá nhiều dữ liệu. Hãy tìm trong bán kính nhỏ hơn.`,
     cooldown: `${label} đang tạm nghỉ giữa các yêu cầu. Vui lòng chờ một chút rồi thử lại.`,
-    no_route: 'Không tìm thấy đường ô tô giữa các điểm này. Thử chọn điểm khác hoặc mở Google Maps.',
+    no_route: 'Không tìm thấy tuyến đường phù hợp giữa các điểm này. Thử chọn điểm khác hoặc mở Google Maps.',
   };
   const error = new Error(messages[code] || messages.upstream);
   error.name = code === 'aborted' ? 'AbortError' : code === 'timeout' ? 'TimeoutError' : 'MapServiceError';
@@ -354,10 +354,22 @@ export async function searchMapAddress(query, options = {}) {
   if (addressCache.size > 30) addressCache.delete(addressCache.keys().next().value);
   return result;
 }
-export function drivingRouteUrl(origin, destination, stops = []) {
+// The route profile must be selected by server, not only the /route/v1/ URL
+// segment: a car-only OSRM server will otherwise return car routes for walkers.
+const ROUTE_PROFILE_BASES = {
+  driving: process.env.EXPO_PUBLIC_OSRM_DRIVING_URL || ENDPOINTS.route,
+  walking: process.env.EXPO_PUBLIC_OSRM_WALKING_URL || 'https://routing.openstreetmap.de/routed-foot',
+  bicycling: process.env.EXPO_PUBLIC_OSRM_CYCLING_URL || 'https://routing.openstreetmap.de/routed-bike',
+};
+export function transportRouteUrl(origin, destination, stops = [], mode = 'driving') {
+  if (!Object.hasOwn(ROUTE_PROFILE_BASES, mode)) throw new Error('Phương tiện chưa hỗ trợ vẽ tuyến trên bản đồ.');
   const positions = [origin,...stops.slice(0,3).map(p => p.coords || p),destination];
   if (!positions.every(validCoordinates)) throw new Error('Cần tọa độ điểm xuất phát, điểm dừng và điểm đến để vẽ đường.');
-  return `${ENDPOINTS.route.replace(/\/$/,'')}/route/v1/driving/${positions.map(c => `${c.longitude.toFixed(6)},${c.latitude.toFixed(6)}`).join(';')}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+  const endpoint = ROUTE_PROFILE_BASES[mode].replace(/\/$/,'');
+  return `${endpoint}/route/v1/driving/${positions.map(c => `${c.longitude.toFixed(6)},${c.latitude.toFixed(6)}`).join(';')}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+}
+export function drivingRouteUrl(origin, destination, stops = []) {
+  return transportRouteUrl(origin, destination, stops, 'driving');
 }
 export function routeInstruction(step) {
   const type = step.maneuver?.type, modifier = step.maneuver?.modifier, road = step.name ? ` vào ${step.name}` : '';
@@ -367,7 +379,7 @@ export function routeInstruction(step) {
   const directions = { left:'Rẽ trái',right:'Rẽ phải','slight left':'Chếch trái','slight right':'Chếch phải','sharp left':'Ngoặt trái','sharp right':'Ngoặt phải',uturn:'Quay đầu',straight:'Đi thẳng' };
   return `${directions[modifier] || (type === 'merge' ? 'Nhập làn' : 'Đi tiếp')}${road}`;
 }
-export function parseDrivingRoute(data) {
+export function parseDrivingRoute(data, mode = 'driving') {
   const route = data?.routes?.[0];
   if (['NoRoute', 'NoSegment'].includes(data?.code)) throw mapError('no_route', 'route');
   if (data?.code !== 'Ok' || !route || !Array.isArray(route.geometry?.coordinates)) throw mapError('invalid_response', 'route');
@@ -377,10 +389,13 @@ export function parseDrivingRoute(data) {
   const coordinates = rawCoordinates.filter((_, i) => i % stride === 0 || i === rawCoordinates.length - 1);
   return { coordinates, distance: route.distance, duration: route.duration,
     steps: (route.legs || []).flatMap(leg => (leg.steps || []).map(step => ({ text:routeInstruction(step), distance:step.distance, duration:step.duration }))),
-    fetchedAt:Date.now(), source:'OSRM', mode:'driving' };
+    fetchedAt:Date.now(), source:'OSRM / OpenStreetMap', mode };
+}
+export async function fetchTransportRoute(origin, destination, stops = [], mode = 'driving', options = {}) {
+  return parseDrivingRoute(await fetchMapJson(transportRouteUrl(origin,destination,stops,mode), { ...options, timeout: boundedTimeout(options.timeout, ROUTE_TIMEOUT), service: 'route' }), mode);
 }
 export async function fetchDrivingRoute(origin, destination, stops = [], options = {}) {
-  return parseDrivingRoute(await fetchMapJson(drivingRouteUrl(origin,destination,stops), { ...options, timeout: boundedTimeout(options.timeout, ROUTE_TIMEOUT), service: 'route' }));
+  return fetchTransportRoute(origin, destination, stops, 'driving', options);
 }
 export const routeDistanceLabel = distance => distance < 1000 ? `${Math.round(distance)} m` : `${(distance / 1000).toFixed(1).replace('.',',')} km`;
 export function durationLabel(seconds) {
