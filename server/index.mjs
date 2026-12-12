@@ -180,9 +180,8 @@ export async function startGateway({ env = process.env } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  startGateway().then(({ server, port, configured, model }) => {
-    console.log(`GreenSteps API: http://localhost:${port} · ${model}`);
-    console.log(configured ? 'Đã đọc cấu hình khóa Gemini.' : 'Chưa có GEMINI_API_KEY. Thêm khóa vào .env.local rồi khởi động lại.');
+  startGateway().then(({ server, port }) => {
+    console.log(`GreenSteps API đang chạy tại http://localhost:${port}`);
     for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => { server.close(); server.closeAllConnections(); });
   }).catch(error => { console.error(error.code === 'EADDRINUSE' ? 'Cổng API đang được dùng. Dừng phiên npm start cũ rồi thử lại.' : 'Không khởi động được GreenSteps API. Kiểm tra API_PORT và .env.local.'); process.exitCode = 1; });
 }
