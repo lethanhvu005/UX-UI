@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectCoordinate,unprojectCoordinate,shiftCenter,visibleTiles,screenPosition,fitCoordinates} from '../src/services/mapMath.js';
-import {parseRecyclingPlaces,recyclingQuery,discoverRecycling,getDiscoveryStatus,drivingRouteUrl,fetchDrivingRoute,parseDrivingRoute,parseAddressResults,searchMapAddress,fetchMapJson,durationLabel} from '../src/services/mapNetwork.js';
+import {parseRecyclingPlaces,recyclingQuery,discoverRecycling,getDiscoveryStatus,drivingRouteUrl,transportRouteUrl,fetchDrivingRoute,fetchTransportRoute,parseDrivingRoute,parseAddressResults,searchMapAddress,fetchMapJson,durationLabel} from '../src/services/mapNetwork.js';
 import {mapsDirectionsUrl,validatePlace,filterPlaces} from '../src/services/places.js';
 import {BIN_KINDS,BIN_MATERIALS,getPlaceKind,getPlaceMaterialIds,getBinVisual,filterBinPlaces} from '../src/services/binCatalog.js';
 const a={latitude:16.0544,longitude:108.2022},b={latitude:16.0644,longitude:108.2122};
@@ -257,4 +257,28 @@ test('Discovery, address and route calls use bounded cancellable deadlines and d
  await assert.rejects(discoverRecycling(a,1000,{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='discovery'&&error.retryAfterMs>=20000);
  await assert.rejects(searchMapAddress('Đường thử deadline',{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='address');
  await assert.rejects(fetchDrivingRoute(a,b,[],{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='route');
+});
+
+test('Pedestrian and bicycle routes use genuinely distinct server profiles and preserve route metadata',async()=>{
+ const modes=[
+  ['walking','routed-foot'],
+  ['bicycling','routed-bike'],
+ ];
+ const fake={code:'Ok',routes:[{distance:850,duration:660,geometry:{coordinates:[[a.longitude,a.latitude],[b.longitude,b.latitude]]},legs:[{steps:[{distance:850,duration:660,name:'Vỉa hè',maneuver:{type:'depart'}}]}]}]};
+ for(const [mode,profile] of modes){
+  const url=transportRouteUrl(a,b,[],mode);
+  assert.match(url,new RegExp(profile+'\\/route\\/v1\\/driving'));
+  let called='';
+  const route=await fetchTransportRoute(a,b,[],mode,{fetcher:async url=>{called=url;return new Response(JSON.stringify(fake));}});
+  assert.equal(called,url);
+  assert.equal(route.mode,mode);
+  assert.equal(route.distance,850);
+  assert.equal(route.steps.length,1);
+  assert.equal(route.coordinates.length,2);
+ }
+ const driving=transportRouteUrl(a,b,[],'driving');
+ assert.equal(driving,drivingRouteUrl(a,b));
+ assert.doesNotMatch(driving,/routed-(bike|foot)/);
+ assert.throws(()=>transportRouteUrl(a,b,[],'transit'),/chưa hỗ trợ/);
+ assert.throws(()=>transportRouteUrl(null,b,[],'walking'),/tọa độ/);
 });
