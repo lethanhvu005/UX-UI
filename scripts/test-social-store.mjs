@@ -25,8 +25,15 @@ test('Signup uses server-generated recovery and never hashes a password on the p
   assert.equal((await h.store.loginAccount(user('fast-signup'))).ok, true);
   await ready(h);
   assert.equal(h.store.account.email, 'fast-signup@example.test');
-  assert.ok(Object.values(h.disk.accounts).find(account => account.email === 'fast-signup@example.test')?.password?.hash,
-    'local password verifier is created only after verified sign-in');
+  assert.equal(Object.values(h.disk.accounts).find(account => account.email === 'fast-signup@example.test')?.password, null,
+    'server sign-in succeeds without rehashing or caching the password on the device');
+  const codeResult = await h.store.setPasscode({ currentPassword: password, passcode:'123456' });
+  assert.equal(codeResult.ok,true,'server-verified password can still enable local PIN');
+  assert.equal(await auth.verifyPasscode(h.disk.accounts[h.store.account.id],'123456'),true);
+  const badPINUpdate = await h.store.setPasscode({ currentPassword:'WrongPassword123', passcode:'654321' });
+  assert.equal(badPINUpdate.ok,false,'server rejects wrong password when changing PIN');
+  assert.equal(await auth.verifyPasscode(h.disk.accounts[h.store.account.id],'123456'),true,'wrong password leaves PIN unchanged');
+  assert.equal(Object.values(h.disk.accounts).find(account => account.email === 'fast-signup@example.test')?.password, null);
   const recovered = await h.store.resetAccountPassword({
     email:'fast-signup@example.test', recoveryCode:result.recoveryCode, password:'NewPassword123!',
   });
