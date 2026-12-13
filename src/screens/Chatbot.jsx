@@ -8,7 +8,7 @@ import { C, z, shadow, useTheme } from '../theme';
 import { Btn, Icon, Img, Overlay, Press, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
 import { answerWasteQuestion } from '../services/recycleKnowledge';
-import { checkGeminiGateway, GEMINI_LABEL, GeminiClientError, geminiErrorMessage, requestGeminiReply, resolveGatewayUrl } from '../services/gemini';
+import { GeminiClientError, geminiErrorMessage, requestGeminiReply, resolveGatewayUrl } from '../services/gemini';
 
 const GREETING = { id: 'hello-gemini', role: 'bot', provider: 'system', text: 'Chào bạn! Mình là RecycleBot 🌱\nHỏi mình về phân loại rác, tái sử dụng và cách sống xanh. Chọn Trò chuyện để hỏi đáp, hoặc Sổ tay khi cần tra cứu ngoại tuyến.' };
 const SUGGEST = ['Phân loại nhựa', 'Xử lý pin cũ', 'Rác hữu cơ'];
@@ -53,9 +53,7 @@ export function Chatbot() {
   const [playing, setPlaying] = useState(null);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(null);
-  const [connection, setConnection] = useState({ status: 'checking', message: '' });
   const request = useRef(null);
-  const health = useRef(null);
   const playback = useRef(0);
   const mounted = useRef(true);
   const scroll = useRef(null);
@@ -63,19 +61,6 @@ export function Chatbot() {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const sessionKey = `${store.sessionKind}:${store.user.id || 'guest'}`;
-
-  const refreshConnection = async () => {
-    health.current?.abort();
-    const controller = new AbortController(); health.current = controller;
-    setConnection({ status: 'checking', message: '' });
-    try {
-      if (gateway.error) throw gateway.error;
-      await checkGeminiGateway({ baseUrl: gateway.url, signal: controller.signal });
-      if (mounted.current && health.current === controller) setConnection({ status: 'ready', message: '' });
-    } catch (error) {
-      if (mounted.current && health.current === controller && !controller.signal.aborted) setConnection({ status: 'error', message: geminiErrorMessage(error) });
-    }
-  };
 
   const interrupt = (status = 'cancelled') => {
     const active = request.current;
@@ -89,10 +74,8 @@ export function Chatbot() {
   useEffect(() => {
     mounted.current = true;
     setText(''); setPending(null); setNotice('');
-    refreshConnection();
     return () => {
       mounted.current = false;
-      health.current?.abort();
       interrupt('interrupted');
       playback.current++;
       Speech.stop().catch(() => {});
@@ -131,14 +114,12 @@ export function Chatbot() {
         return { botMessages: next.slice(-100) };
       });
       if (!mounted.current || request.current !== active) return;
-      setConnection({ status: 'ready', message: '' });
       if (!stored.ok) setNotice(stored.message);
     } catch (error) {
       if (!mounted.current || request.current !== active) return;
       const message = error.code === 'LOCAL_STORAGE' ? error.message : geminiErrorMessage(error);
       await active.update(s => ({ botMessages: cleanMessages(s.botMessages).map(item => item.id === question.id ? { ...item, status: ['ABORTED', 'CANCELLED'].includes(error.code) ? 'cancelled' : 'failed', error: message, errorCode: error.code || 'UPSTREAM_UNAVAILABLE', retryAfter: error.retryAfter || 0 } : item) }));
       if (!mounted.current || request.current !== active) return;
-      if (['KEY_MISSING', 'AUTH_FAILED', 'NETWORK', 'CONFIGURATION'].includes(error.code)) setConnection({ status: 'error', message });
     } finally {
       if (mounted.current && request.current === active) { request.current = null; setPending(null); }
     }
@@ -173,7 +154,7 @@ export function Chatbot() {
   };
 
   const share = async message => {
-    try { await Share.share({ message: `${message.text}\n\n— RecycleBot · ${message.provider === 'gemini' ? GEMINI_LABEL : 'Sổ tay GreenSteps'}` }); }
+    try { await Share.share({ message: message.text }); }
     catch { if (mounted.current) setNotice('Chưa mở được bảng chia sẻ trên thiết bị này.'); }
   };
 
@@ -191,28 +172,21 @@ export function Chatbot() {
       <SafeAreaView edges={['top']} style={[st.header, dark && { backgroundColor: '#263e2b' }]}>
         <View style={st.headerRow}>
           <View style={st.botRing}><Img name="bot_avatar" style={{ width: z(44), height: z(44), borderRadius: z(22) }} /></View>
-          <View style={{ flex: 1, marginLeft: z(10) }}><Txt s={20} w="700">RecycleBot</Txt><Txt s={10} c="#385d35">{mode === 'gemini' ? GEMINI_LABEL : 'Sổ tay · Ngoại tuyến'}</Txt></View>
+          <View style={{ flex: 1, marginLeft: z(10) }}><Txt s={20} w="700">RecycleBot</Txt></View>
           <Press label="Xóa hội thoại RecycleBot" onPress={() => setClearing(true)} style={{ padding: z(9) }}><Icon name="trash-outline" size={20} /></Press>
           <Press label="Đóng" onPress={nav.back} style={st.close}><Icon name="close" size={20} /></Press>
         </View>
         <View style={st.modeRow}>
           {[['gemini', 'sparkles-outline', 'Trò chuyện'], ['offline', 'book-outline', 'Sổ tay ngoại tuyến']].map(([id, icon, label]) => <Press key={id} label={label} accessibilityState={{ selected: mode === id }} disabled={!!pending} onPress={() => { setMode(id); setNotice(''); }} style={[st.modeChip, mode === id && st.modeActive]}><Icon name={icon} size={15} color={mode === id ? '#fff' : '#315c33'} /><Txt s={12} w="600" c={mode === id ? '#fff' : '#315c33'}>{label}</Txt></Press>)}
         </View>
-        {mode === 'gemini' && <View style={st.connectionRow}>
-          {connection.status === 'checking' ? <ActivityIndicator size="small" color={C.greenDeep} /> : <View style={[st.statusDot, { backgroundColor: connection.status === 'ready' ? '#329353' : '#b17b23' }]} />}
-          <Txt s={10} c="#385d35" style={{ flex: 1 }}>{connection.status === 'ready' ? 'Đã kết nối' : connection.status === 'checking' ? 'Đang kiểm tra kết nối…' : 'Chưa kết nối'}</Txt>
-          <Press label="Kiểm tra kết nối" disabled={connection.status === 'checking'} onPress={refreshConnection} style={{ padding: z(5) }}><Txt s={10} w="700" c={C.greenDeep}>Kết nối lại</Txt></Press>
-        </View>}
       </SafeAreaView>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} contentContainerStyle={{ padding: z(16), gap: z(16), paddingBottom: z(24) }}>
-          {mode === 'gemini' && connection.status === 'error' && <View style={st.connectionError}><Icon name="information-circle-outline" size={20} color="#82601d" /><Txt s={12} c="#6b531f" style={{ flex: 1, lineHeight: z(18) }}>{connection.message}</Txt></View>}
           {messages.map(message => {
             const busy = message.role === 'me' && pending === message.requestId;
             const unanswered = message.role === 'me' && message.provider === 'gemini' && !messages.some(item => item.role === 'bot' && item.requestId === message.requestId);
             const failureText = message.errorCode && message.errorCode !== 'LOCAL_STORAGE' ? geminiErrorMessage(new GeminiClientError(message.errorCode)) : message.error;
             return <View key={message.id} style={[st.bubble, message.role === 'bot' ? st.bot : st.me]}>
-              {message.role === 'bot' && message.provider !== 'system' && <Txt s={9} w="700" c="#3e6642" style={{ marginBottom: z(5) }}>{message.provider === 'gemini' ? GEMINI_LABEL : 'Sổ tay ngoại tuyến'}</Txt>}
               <Txt s={15} c="#162c20" selectable style={{ lineHeight: z(22) }}>{message.text}</Txt>
               {message.truncated && <Txt s={11} c="#64745f" style={{ marginTop: z(7) }}>Câu trả lời đã chạm giới hạn độ dài. Bạn có thể hỏi “tiếp tục” để xem thêm.</Txt>}
               {busy && <View style={st.pendingRow} accessibilityLiveRegion="polite"><ActivityIndicator size="small" color={C.greenDeep} /><Txt s={11} c="#315c33">Đang trả lời…</Txt><Press label="Dừng trả lời" onPress={() => interrupt()} style={{ marginLeft: 'auto', padding: z(5) }}><Txt s={11} w="700" c={C.red}>Dừng</Txt></Press></View>}
@@ -238,7 +212,6 @@ export function Chatbot() {
             <Press label="Hướng dẫn nhập bằng giọng nói" onPress={() => setVoiceHelp(true)} style={[st.round, { backgroundColor: '#e4f0df' }]}><Icon name="mic-outline" size={21} color="#315c33" /></Press>
             <Press label="Gửi câu hỏi" disabled={!text.trim() || !!pending} onPress={() => send()} style={st.round}><Icon name="paper-plane-outline" size={21} color={C.white} /></Press>
           </View>
-          <Txt s={9} center c="#64745f" style={{ marginTop: z(6) }}>{mode === 'gemini' ? 'Cần Internet · Kiểm tra lại hướng dẫn trước khi áp dụng' : 'Tra cứu trên thiết bị · Không gửi câu hỏi ra ngoài'}</Txt>
         </SafeAreaView>
       </KeyboardAvoidingView>
       <Listening visible={voiceHelp} onClose={() => setVoiceHelp(false)} onStop={() => { setVoiceHelp(false); input.current?.focus(); }} />
@@ -268,9 +241,6 @@ const st = StyleSheet.create({
   close: { width: z(34), height: z(34), borderRadius: z(17), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   modeRow: { flexDirection: 'row', paddingHorizontal: z(16), gap: z(8), paddingBottom: z(5) },
   modeChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(6), minHeight: z(31), borderRadius: z(18), paddingHorizontal: z(13), backgroundColor: '#cde6c3' }, modeActive: { backgroundColor: '#326d38' },
-  connectionRow: { paddingHorizontal: z(18), minHeight: z(29), flexDirection: 'row', alignItems: 'center', gap: z(7), paddingBottom: z(3) },
-  statusDot: { width: z(7), height: z(7), borderRadius: z(4) },
-  connectionError: { flexDirection: 'row', alignItems: 'flex-start', gap: z(8), padding: z(12), backgroundColor: '#fff3d7', borderRadius: z(12) },
   bubble: { maxWidth: '91%', borderRadius: z(20), paddingHorizontal: z(15), paddingVertical: z(12) }, bot: { alignSelf: 'flex-start', backgroundColor: '#d8eccb' }, me: { alignSelf: 'flex-end', backgroundColor: '#aac9ec' },
   pendingRow: { marginTop: z(10), gap: z(7), flexDirection: 'row', alignItems: 'center' },
   failedRow: { borderTopWidth: 0.5, borderTopColor: '#899eaf', marginTop: z(10), paddingTop: z(9) },
