@@ -181,7 +181,7 @@ export function StoreProvider({ children }) {
     // phone before making the request: they can freeze slower Android devices.
     const remote = await socialAuthRequest('register', {
       name: String(input.name || '').trim(), email: normalizeEmail(input.email), password: input.password,
-    }, { signal: input.signal });
+    }, { signal: input.signal, timeoutMs: 12000 });
     checkRemote(remote, assertCurrent);
     if (!remote.recoveryCode) {
       void discardSocial(remote);
