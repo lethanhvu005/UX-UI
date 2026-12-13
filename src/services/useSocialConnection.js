@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { createSocialClient, isSocialExpiredError, isSocialOfflineError, normalizeSocialAccount, SocialClientError } from './social.js';
 import { prepareSocialMedia, socialGatewayUrl, socialMediaUri, socialSessionVault } from './socialRuntime.js';
 
