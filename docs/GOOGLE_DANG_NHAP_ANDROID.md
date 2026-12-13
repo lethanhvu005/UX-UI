@@ -24,6 +24,8 @@ Giữ nguyên cấu hình `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` và `EXPO_PUBLIC_GO
 
 Gateway đọc `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` hoặc `GOOGLE_ANDROID_CLIENT_ID` để kiểm tra `azp`. Nếu app dùng máy chủ HTTPS **khác máy tính chạy Expo**, phải đặt Android ID trên **cả bản build app và máy chủ**, rồi restart/redeploy máy chủ. Không đưa `GEMINI_API_KEY` vào biến `EXPO_PUBLIC_*`.
 
+**Với EAS Build trên đám mây**, `.env.local` không nhất thiết được tải lên từ Git. Hãy khai báo Client ID công khai này trong môi trường EAS development (ví dụ bằng `eas env:create` hoặc Expo dashboard) và chọn đúng môi trường khi build. Nếu client ID chỉ có trên máy bạn mà không có trong bundle Android được build, ứng dụng sẽ tiếp tục báo thiếu cấu hình.
+
 ## 3. Cài development build Android
 
 ```powershell
