@@ -96,7 +96,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
     catch { return send(res, 400, { error: { code: 'INVALID_REQUEST', message: 'Đường dẫn chưa hợp lệ.' } }, origin); }
     const pathname = url.pathname;
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
+      res.writeHead(204, { ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}), 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600', Vary: 'Origin' });
       return res.end();
     }
     if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.5.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId, googleAndroidClientId), googleAndroidConfigured: !!googleAndroidClientId && googleConfigurationReady(googleWebClientId, googleIosClientId, googleAndroidClientId), socialConfigured: !!socialService, communityConfigured: !!communityService }, origin);
