@@ -65,7 +65,7 @@ export function Community() {
       delete comments[post.id]; delete likes[post.id];
       return { posts: (s.posts || []).filter(item => item.id !== post.id), savedPosts: (s.savedPosts || []).filter(id => id !== post.id), postComments: comments, postLikes: likes };
     });
-    setConfirmDelete(null); setMenu(null); setNotice('Đã xóa bài viết.');
+    setConfirmDelete(null); setMenu(null);
   };
   const shareOutside = async post => {
     try { await Share.share({ title: 'GreenSteps', message: `${post.name}\n${post.text}\n\nChia sẻ từ GreenSteps` }); }
@@ -87,7 +87,6 @@ export function Community() {
         </View>
       </View>
       <Scroll keyboardShouldPersistTaps="handled">
-        <Txt s={11} c="#527451" center style={{ marginTop: z(12) }}>Bài viết và tương tác được lưu trên thiết bị này.</Txt>
         {notice ? <Press label="Ẩn thông báo" onPress={() => setNotice('')} style={st.notice}><Txt s={12} c={C.greenDeep}>{notice}</Txt></Press> : null}
         <Press label="Tạo bài viết" onPress={() => nav.go('createPost')} style={st.composer}>
           <Img name={store.user.avatar || 'av_nonla_big'} style={{ width: z(48), height: z(48), borderRadius: z(24) }} />
