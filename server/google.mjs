@@ -6,9 +6,10 @@ export const GOOGLE_CLIENTS = Object.freeze(JSON.parse(readFileSync(new URL('../
 const CLIENT_ID = /^\d+-[a-z\d]+\.apps\.googleusercontent\.com$/i;
 const TOKEN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
-export function googleConfigurationReady(webClientId, iosClientId) {
+export function googleConfigurationReady(webClientId, iosClientId, androidClientId = '') {
   return CLIENT_ID.test(webClientId || '') && CLIENT_ID.test(iosClientId || '')
-    && webClientId.split('-')[0] === iosClientId.split('-')[0];
+    && webClientId.split('-')[0] === iosClientId.split('-')[0]
+    && (!androidClientId || (CLIENT_ID.test(androidClientId) && androidClientId.split('-')[0] === webClientId.split('-')[0]));
 }
 
 function bounded(task, { signal, timeoutMs }) {
@@ -33,10 +34,11 @@ function bounded(task, { signal, timeoutMs }) {
 export function createGoogleVerifier({
   webClientId = GOOGLE_CLIENTS.webClientId,
   iosClientId = GOOGLE_CLIENTS.iosClientId,
+  androidClientId = GOOGLE_CLIENTS.androidClientId || '',
   oauthClient = new OAuth2Client({ transporterOptions: { timeout: 8000 } }),
   timeoutMs = 10000,
 } = {}) {
-  const ready = googleConfigurationReady(webClientId, iosClientId);
+  const ready = googleConfigurationReady(webClientId, iosClientId, androidClientId);
   return async function verifyGoogleIdentity(body, { signal } = {}) {
     if (!ready) throw new ApiError(503, 'GOOGLE_CONFIG_REQUIRED', 'Đăng nhập Google chưa được cấu hình trên máy chủ.');
     const token = body?.idToken;
@@ -65,7 +67,7 @@ export function createGoogleVerifier({
     if (!claims || !['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss)
       || claims.aud !== webClientId || !Number.isFinite(claims.exp) || claims.exp <= now
       || !Number.isFinite(claims.iat) || claims.iat > now + 60
-      || (claims.azp && ![iosClientId, webClientId].includes(claims.azp))
+      || (claims.azp && ![iosClientId, webClientId, ...(androidClientId ? [androidClientId] : [])].includes(claims.azp))
       || typeof claims.sub !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(claims.sub)) {
       throw new ApiError(401, 'GOOGLE_INVALID_TOKEN', 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn. Hãy đăng nhập lại.');
     }
