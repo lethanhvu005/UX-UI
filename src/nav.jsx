@@ -4,7 +4,7 @@ import { loadAppState, saveAppState } from './database';
 import { createProfile, mergeProfile, migrateEnvelope } from './data/state';
 import { GIFTS } from './data/content';
 import { checkIn, claimReward, redeem, saveScan } from './services/progress';
-import { syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
+import { syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, setVerifiedServerPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
 import { signInWithGoogle, signOutGoogle } from './services/googleSignIn';
 import { isSocialOfflineError, normalizeSocialAuth, publicSocialAvatar, SocialClientError } from './services/social';
 import { socialAuthRequest, socialGatewayUrl, socialSessionVault } from './services/socialRuntime';
@@ -361,8 +361,29 @@ export function StoreProvider({ children }) {
     return { ok: true };
   }), [commitAuth, withAuth, currentProfile]);
   const setPasscode = useCallback(input => withAuth(async () => {
-    const changed = await setAccountPasscode(ref.current.accounts[ref.current.activeAccountId], input.currentPassword, input.passcode);
-    await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } }); return { ok: true };
+    const assertCurrent = authGuard(input);
+    const account = ref.current.accounts[ref.current.activeAccountId];
+    let changed;
+    if (account?.server?.account?.id) {
+      // Do not cache the server password verifier on-device. Recheck the
+      // supplied password against the server only when changing the local PIN.
+      const verified = await socialAuthRequest('login', {
+        email: account.email, password: input.currentPassword,
+      }, { baseUrl: account.server.baseUrl, signal: input.signal, timeoutMs: 12000 });
+      try {
+        checkRemote(verified, assertCurrent);
+        if (verified.account?.id !== account.server.account.id) throw new SocialClientError('AUTH_REQUIRED');
+        changed = await setVerifiedServerPasscode(account, input.passcode);
+        assertCurrent();
+      } finally {
+        // The one-time verification session is never stored in the app.
+        void discardSocial(verified);
+      }
+    } else {
+      changed = await setAccountPasscode(account, input.currentPassword, input.passcode);
+    }
+    await commitAuth({ ...ref.current, accounts: { ...ref.current.accounts, [changed.id]: changed } }, assertCurrent);
+    return { ok: true };
   }), [commitAuth, withAuth]);
   const unlock = useCallback(passcode => withAuth(async () => {
     const rate = attempts.current.unlock;
