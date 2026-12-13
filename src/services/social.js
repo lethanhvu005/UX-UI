@@ -143,5 +143,17 @@ export function createSocialClient({ baseUrl, session, assertCurrent = () => {},
     markRead: (peerId, throughSeq, options) => request('read', { ...options, method: 'POST', payload: { peerId, throughSeq } }),
     uploadMedia: (body, options) => request('media', { ...options, method: 'POST', timeoutMs: 45000, payload: body }),
     loadMedia: (mediaId, options) => request(`media?${query({ id: mediaId })}`, { ...options, timeoutMs: 45000, responseLimit: 9 * 1024 * 1024 }),
+    // Shared community: all mutations use the current bearer, never a caller-supplied owner ID.
+    listPosts: ({ before, limit = 40, ...options } = {}) => request(`posts?${query({ before, limit })}`, options),
+    createPost: (body, options) => request('posts', { ...options, method: 'POST', payload: body }),
+    editPost: (body, options) => request('postedit', { ...options, method: 'POST', payload: body }),
+    deletePost: (id, options) => request('postdelete', { ...options, method: 'POST', payload: { id } }),
+    listComments: (postId, options) => request(`comments?${query({ postId })}`, options),
+    createComment: (postId, text, options) => request('comment', { ...options, method: 'POST', payload: { action: 'create', postId, text } }),
+    editComment: (id, text, options) => request('comment', { ...options, method: 'POST', payload: { action: 'edit', id, text } }),
+    deleteComment: (id, options) => request('comment', { ...options, method: 'POST', payload: { action: 'delete', id } }),
+    setLike: (postId, liked, options) => request('like', { ...options, method: 'POST', payload: { postId, liked } }),
+    uploadPostImage: (body, options) => request('postimage', { ...options, method: 'POST', timeoutMs: 45000, payload: body }),
+    loadPostImage: (imageId, options) => request(`postimage?${query({ id: imageId })}`, { ...options, timeoutMs: 45000, responseLimit: 5 * 1024 * 1024 }),
   };
 }
