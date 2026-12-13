@@ -41,7 +41,7 @@ async function setup(t) {
   return {register,request,ok,communityPath};
 }
 test('Shared SQLite posts, images, comments and likes synchronize across different accounts',async t=>{
-  const {register,request,ok}=await setup(t);
+  const {register,request,ok,communityPath}=await setup(t);
   const a=await register('alice'),b=await register('bob');
   const image=await ok('postimage',{method:'POST',auth:a,body:{clientId:'photo-one',mimeType:'image/png',data:PNG}});
   const body={clientId:'draft-one',text:'Bài viết mới',privacy:'public',place:'Đà Nẵng',feeling:'',feelingIndex:null,images:[image.image.id]};
@@ -49,11 +49,21 @@ test('Shared SQLite posts, images, comments and likes synchronize across differe
   assert.equal(created.created,true);assert.equal(created.post.ownerId,a.account.id);
   const duplicate=await ok('posts',{method:'POST',auth:a,body});
   assert.equal(duplicate.created,false);assert.equal(duplicate.post.id,created.post.id);
+  const conflict=await request('posts',{method:'POST',auth:a,body:{...body,text:'Nội dung khác'}});
+  assert.equal(conflict.status,409);
+  assert.equal(conflict.data.error.code,'IDEMPOTENCY_CONFLICT');
   const feedB=await ok('posts',{auth:b});
   assert.equal(feedB.posts[0].id,created.post.id);
   assert.equal(feedB.posts[0].images[0],image.image.id);
   const bytes=await ok('postimage?id='+image.image.id,{auth:b});
   assert.equal(bytes.data,PNG);
+  // A DB Browser edit to the image BLOB changes its exposed revision.
+  await new Promise(resolve => setTimeout(resolve,12));
+  const dbEditor=new DatabaseSync(communityPath);
+  try { dbEditor.prepare('UPDATE post_images SET bytes=? WHERE id=?').run(Buffer.from(PNG,'base64'),image.image.id); }
+  finally { dbEditor.close(); }
+  const refreshed=await ok('posts',{auth:b});
+  assert.ok(refreshed.posts[0].imageVersions[image.image.id] >= feedB.posts[0].imageVersions[image.image.id]);
   const comment=await ok('comment',{method:'POST',auth:b,body:{action:'create',postId:created.post.id,text:'Bài hay!'}});
   assert.equal((await ok('comments?postId='+created.post.id,{auth:a})).comments[0].id,comment.comment.id);
   const liked=await ok('like',{method:'POST',auth:b,body:{postId:created.post.id,liked:true}});
