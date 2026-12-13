@@ -226,7 +226,8 @@ export function CreatePost() {
       for (const [index, uri] of images.entries()) {
         if (/^cimg_[a-f0-9]{24}$/.test(uri)) uploaded.push(uri);
         else {
-          const result = await social.uploadPostImage({ uri, clientId: 'postimg:' + composeId.current + ':' + index });
+          const photoHash = Array.from(uri).reduce((value, ch) => ((value * 33) ^ ch.charCodeAt(0)) >>> 0, 5381).toString(16);
+          const result = await social.uploadPostImage({ uri, clientId: 'postimg:' + composeId.current + ':' + index + ':' + photoHash });
           if (!result?.image?.id) throw new Error('Không tải được ảnh lên máy chủ.');
           uploaded.push(result.image.id);
         }
