@@ -213,10 +213,10 @@ export function StoreProvider({ children }) {
     let localProof = false, remote, offline = false;
     if (legacy) { localProof = await verifyPassword(local, input.password); assertCurrent(); }
     try {
-      try { remote = await socialAuthRequest('login', { email, password: input.password }, { signal: input.signal }); }
+      try { remote = await socialAuthRequest('login', { email, password: input.password }, { signal: input.signal, timeoutMs: 12000 }); }
       catch (error) {
         if (legacy && localProof && error.code === 'INVALID_CREDENTIALS') {
-          remote = await socialAuthRequest('register', { name: ref.current.profiles[local.id]?.user?.name || local.name, email, password: input.password, recoveryVerifier: local.recovery }, { signal: input.signal });
+          remote = await socialAuthRequest('register', { name: ref.current.profiles[local.id]?.user?.name || local.name, email, password: input.password, recoveryVerifier: local.recovery }, { signal: input.signal, timeoutMs: 12000 });
         } else throw error;
       }
     } catch (error) {
