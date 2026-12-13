@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from '../primitives';
-import { LinearGradient } from '../primitives';
 import { C, z, shadow } from '../theme';
 import { Btn, Icon, Img, Overlay, Press, Screen, Scroll, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
@@ -9,38 +8,6 @@ import { WorkCard } from './Home';
 import { normalizePlaceText } from '../services/places';
 
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
-
-// Popup "Đã Thêm Vào Yêu Thích" (205:5509 — có nút "Đi đến mục yêu thích" -> 205:19634)
-// và popup "Hoạt động yêu thích đã xóa" (205:5518 — thẻ hồng san hô dấu X đỏ).
-export function Toast({ mode, onHide, onGoFavorites }) {
-  useEffect(() => {
-    if (mode !== 'removed') return;
-    const t = setTimeout(onHide, 1800);
-    return () => clearTimeout(t);
-  }, [mode, onHide]);
-  if (!mode) return null;
-  if (mode === 'added') {
-    return (
-      <Overlay visible onClose={onHide} dim="rgba(0,0,0,0.22)">
-        <LinearGradient colors={['#fdf3f3', '#edf5fc']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={st.favPop}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(12) }}>
-            <View style={st.favHeartCircle}><Icon name="heart" size={18} color="#f55858" /></View>
-            <Txt s={20} w="700" c="#1f2937">Đã Thêm Vào Yêu Thích</Txt>
-          </View>
-          <Btn title="Đi đến mục yêu thích" onPress={() => { onHide(); onGoFavorites?.(); }} bg="#238827" h={52} radius={26} s={18} style={{ marginTop: z(22), width: z(240) }} />
-        </LinearGradient>
-      </Overlay>
-    );
-  }
-  return (
-    <Overlay visible onClose={onHide} dim="rgba(0,0,0,0.12)">
-      <Press label="Đóng" onPress={onHide} style={st.delToast}>
-        <Icon name="close" size={30} color="#ef1c1c" />
-        <Txt s={18} w="700" c={C.black}>Hoạt động yêu thích đã xóa</Txt>
-      </Press>
-    </Overlay>
-  );
-}
 
 // Chi tiết hoạt động (205:4513, 5413, 4607, 4712) — trạng thái "Đã Quan Tâm" (205:2087, 18809…).
 export function Activity() {
@@ -52,11 +19,7 @@ export function Activity() {
   const planned = !!store.activityPlans?.[a?.id];
   const fav = (store.favorites ?? []).includes(a?.id);
   const following = (store.following ?? []).includes(a?.id);
-  const [toast, setToast] = useState(null); // 'added' | 'removed' | null
-  const toggleFav = () => {
-    store.toggleFavorite(a.id);
-    setToast(fav ? 'removed' : 'added');
-  };
+  const toggleFav = () => store.toggleFavorite(a.id);
   const follow = () => store.update(s => ({ following: (s.following ?? []).includes(a.id) ? s.following.filter(f => f !== a.id) : [...(s.following ?? []), a.id] }));
   const savePlan = () => {
     store.update(s => {
@@ -128,7 +91,6 @@ export function Activity() {
           {ACTIVITIES.filter(x => x.id !== a.id).map(x => <WorkCard key={x.id} a={x} w={135} />)}
         </ScrollView>
       </Scroll>
-      <Toast mode={toast} onHide={() => setToast(null)} onGoFavorites={() => nav.go('favorites')} />
       <Overlay visible={!!planModal} onClose={() => setPlanModal(null)}><View style={st.planCard}>
         <Icon name={planModal === 'cancelled' ? 'calendar-clear-outline' : 'calendar-outline'} size={42} color={C.green} />
         <Txt s={22} w="700" center style={{ marginTop: z(14) }}>{planModal === 'saved' ? 'Đã lưu kế hoạch' : planModal === 'cancelled' ? 'Đã hủy kế hoạch' : planned ? 'Hủy kế hoạch tham gia?' : 'Lưu kế hoạch tham gia?'}</Txt>
@@ -144,7 +106,6 @@ export function Activity() {
 export function Favorites() {
   const nav = useNav();
   const store = useStore();
-  const [toast, setToast] = useState(null);
   const list = ACTIVITIES.filter(a => store.favorites.includes(a.id));
   return (
     <Screen active="home">
@@ -167,13 +128,12 @@ export function Favorites() {
                 <Txt s={11} c={C.blue} numberOfLines={1} style={{ flex: 1 }}>{a.place}</Txt>
               </View>
             </View>
-            <Press label="Xóa" onPress={() => { store.toggleFavorite(a.id); setToast('removed'); }} style={st.del}>
+            <Press label="Xóa" onPress={() => store.toggleFavorite(a.id)} style={st.del}>
               <Txt s={10} w="700" c={C.white}>Xóa</Txt>
             </Press>
           </Press>
         ))}
       </Scroll>
-      <Toast mode={toast} onHide={() => setToast(null)} />
     </Screen>
   );
 }
@@ -207,9 +167,6 @@ const st = StyleSheet.create({
   ppl: { width: z(40), height: z(40), borderRadius: z(20), borderWidth: 1, borderColor: C.white },
   follow: { width: z(84), height: z(35), borderRadius: z(10), backgroundColor: C.white, borderWidth: 1, borderColor: '#59b760', alignItems: 'center', justifyContent: 'center', ...shadow(4, 4, 0.25) },
   iconCircle: { width: z(40), height: z(40), borderRadius: z(20), backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', ...shadow(4, 6, 0.2) },
-  favPop: { width: z(359), minHeight: z(162), borderRadius: z(26), alignItems: 'center', justifyContent: 'center', paddingVertical: z(22), paddingHorizontal: z(16), ...shadow(4, 12, 0.25) },
-  favHeartCircle: { width: z(34), height: z(34), borderRadius: z(17), backgroundColor: '#fde2e2', alignItems: 'center', justifyContent: 'center' },
-  delToast: { width: z(359), minHeight: z(95), borderRadius: z(34), backgroundColor: '#f3827c', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(10), paddingHorizontal: z(16), ...shadow(4, 12, 0.25) },
   favRow: { flexDirection: 'row', alignItems: 'center', height: z(101) },
   del: { backgroundColor: '#f31d1d', borderRadius: z(12), paddingHorizontal: z(14), height: z(26), justifyContent: 'center' },
 });
