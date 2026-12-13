@@ -47,19 +47,18 @@ export function Auth({ mode = 'login' }) {
         ? await store.loginAccount({ email, password: pass, remember, signal: controller.signal })
         : await store.registerAccount({ name, email, password: pass, signal: controller.signal });
       if (controller.signal.aborted || !mounted.current) return;
-      if (!result?.ok) { setMessage(result?.message ?? 'Chưa hoàn tất. Vui lòng thử lại.'); return; }
+      if (!result?.ok) {
+        const connectionProblem = ['NETWORK', 'TIMEOUT', 'CONFIGURATION', 'UNAVAILABLE'].includes(result?.code);
+        setMessage(connectionProblem
+          ? 'Không kết nối được máy chủ tài khoản GreenSteps. Hãy chạy npm start trên máy tính, kết nối điện thoại và máy tính cùng Wi-Fi, rồi kiểm tra địa chỉ API. Nếu dùng Expo tunnel, cần đặt EXPO_PUBLIC_API_URL tới máy chủ HTTPS.'
+          : result?.message ?? 'Chưa hoàn tất. Vui lòng thử lại.');
+        return;
+      }
       setPass(''); setConfirm('');
       if (isLogin) nav.reset('home');
       else { setRecovery(result.recoveryCode); setMessage(result.notice || ''); }
     } catch (error) { if (mounted.current && !controller.signal.aborted) setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
     finally { passwordRequest.current = null; if (mounted.current) setBusy(false); }
-  };
-  const demo = async () => {
-    if (busy) return;
-    setBusy(true); setMessage('');
-    try { await store.enterDemo(); nav.reset('home'); }
-    catch { setMessage('Chưa mở được bản trải nghiệm. Vui lòng thử lại.'); }
-    finally { setBusy(false); }
   };
   const googleLogin = async () => {
     if (busy) return;
@@ -115,7 +114,6 @@ export function Auth({ mode = 'login' }) {
                   <Press label="Đăng nhập với Google" onPress={googleLogin} disabled={busy} style={[s.google, busy && { opacity: 0.55 }]}>{googleBusy ? <ActivityIndicator size="small" color="#4285F4" /> : <Icon name="logo-google" size={18} color="#4285F4" />}<Txt s={14}>{googleBusy ? 'Đang xác thực…' : 'Đăng nhập với Google'}</Txt></Press>
                   <Txt s={10} c="#748174" center style={{ marginTop: z(6), lineHeight: z(15) }}>{googleAvailability.message}</Txt>
                   {googleAvailability.available && <Txt s={10} c="#748174" center style={{ marginTop: z(6) }}>Hồ sơ Google và hồ sơ đăng ký bằng mật khẩu được lưu riêng.</Txt>}
-                  <Press label="Dùng thử giao diện" onPress={demo} disabled={busy} style={s.demo}><Icon name="leaf-outline" size={18} color={C.greenDark} /><Txt s={14} w="600" c={C.greenDark}>Dùng thử giao diện</Txt></Press>
                 </>}
                 <Press label={isLogin ? 'Mở đăng ký' : 'Mở đăng nhập'} onPress={() => nav.replace(isLogin ? 'register' : 'login')} disabled={busy} style={{ marginTop: z(20), alignSelf: 'center', paddingVertical: z(8) }}>
                   <Txt s={12} center>{isLogin ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}<Txt s={12} w="600" c={C.greenDark}>{isLogin ? 'Đăng ký ngay' : 'Đăng nhập ngay'}</Txt></Txt>
@@ -131,9 +129,10 @@ export function Auth({ mode = 'login' }) {
             <View style={{ alignItems: 'center', marginBottom: z(14) }}><Icon name="logo-google" size={30} color="#4285F4" /></View>
             <Txt s={21} w="700" center>Đăng nhập Google</Txt>
             <Txt s={14} center style={{ marginTop: z(14), lineHeight: z(21) }}>{googleAvailability.message}</Txt>
-            {googleAvailability.code === 'EXPO_GO' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Cài bản GreenSteps dành cho iPhone (development build), rồi mở app đó để chọn tài khoản Google.</Txt>}
+            {googleAvailability.code === 'EXPO_GO' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Expo Go không hỗ trợ đăng nhập Google native. Hãy cài bản development build của GreenSteps trên Android hoặc iPhone.</Txt>}
+            {googleAvailability.code === 'CONFIGURATION' && Platform.OS === 'android' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Android cần OAuth Client ID dành cho Android, đúng package và SHA-1 của bản cài. Xem hướng dẫn cấu hình trước khi thử lại.</Txt>}
             {!!googleHelpError && <Notice text={googleHelpError} />}
-            <Btn title="Xem hướng dẫn cài iPhone" onPress={openGoogleGuide} s={13} style={{ marginTop: z(20) }} />
+            <Btn title="Xem hướng dẫn cài Google" onPress={openGoogleGuide} s={13} style={{ marginTop: z(20) }} />
             <Press label="Đóng hướng dẫn Google" onPress={() => setGoogleHelp(false)} style={{ alignSelf: 'center', padding: z(14), marginTop: z(4) }}><Txt s={14} c={C.greenDark}>Đóng</Txt></Press>
           </ScrollView>
         </View>
@@ -254,7 +253,6 @@ const s = StyleSheet.create({
   line: { flex: 1, height: 1, backgroundColor: '#dbe4db' },
   google: { marginTop: z(15), height: z(44), borderRadius: z(10), backgroundColor: '#f2f5f2', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(10), borderWidth: 1, borderColor: '#dde5dd' },
   googleHelp: { width: '100%', maxWidth: z(390), maxHeight: '86%', padding: z(24), borderRadius: z(24), backgroundColor: C.white },
-  demo: { marginTop: z(18), minHeight: z(42), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(7), borderWidth: 1, borderColor: '#d7e7cd', borderRadius: z(12) },
   notice: { marginTop: z(14), borderRadius: z(10), padding: z(12), borderWidth: 1, borderColor: '#f0c5c8', backgroundColor: '#fff2f2' },
   illustration: { alignItems: 'center', marginVertical: z(20) },
   code: { backgroundColor: '#edf7e9', borderWidth: 1, borderStyle: 'dashed', borderColor: '#a0c99a', borderRadius: z(14), paddingVertical: z(22), paddingHorizontal: z(12), marginVertical: z(20) },
