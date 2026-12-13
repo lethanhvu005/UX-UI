@@ -4,7 +4,7 @@ import { loadAppState, saveAppState } from './database';
 import { createProfile, mergeProfile, migrateEnvelope } from './data/state';
 import { GIFTS } from './data/content';
 import { checkIn, claimReward, redeem, saveScan } from './services/progress';
-import { createAccount, syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
+import { syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
 import { signInWithGoogle, signOutGoogle } from './services/googleSignIn';
 import { isSocialOfflineError, normalizeSocialAuth, publicSocialAvatar, SocialClientError } from './services/social';
 import { socialAuthRequest, socialGatewayUrl, socialSessionVault } from './services/socialRuntime';
@@ -176,18 +176,32 @@ export function StoreProvider({ children }) {
   const registerAccount = useCallback(input => withAuth(async () => {
     if (localForGateway(input.email)) throw new Error('Email này đã có tài khoản bằng mật khẩu trên thiết bị. Hãy đăng nhập.');
     const assertCurrent = authGuard(input);
-    const { account: draft, recoveryCode } = await createAccount(input);
-    assertCurrent();
-    const remote = await socialAuthRequest('register', { name: draft.name, email: draft.email, password: input.password, recoveryVerifier: draft.recovery }, { signal: input.signal });
-    // Registration still shows the recovery code before opening the login form.
-    // Do not retain an unused server bearer while no account is signed in.
-    const account = { ...draft, id: serverAccountId(remote.session.baseUrl, remote.account.id), server: { baseUrl: remote.session.baseUrl, account: remote.account } };
+    // The server already hashes passwords and issues a one-time recovery code.
+    // Do not perform two 210,000-round JavaScript PBKDF2 operations on the
+    // phone before making the request: they can freeze slower Android devices.
+    const remote = await socialAuthRequest('register', {
+      name: String(input.name || '').trim(), email: normalizeEmail(input.email), password: input.password,
+    }, { signal: input.signal });
+    checkRemote(remote, assertCurrent);
+    if (!remote.recoveryCode) {
+      void discardSocial(remote);
+      throw new SocialClientError('BAD_RESPONSE');
+    }
+    // This is a signed-out registration record. A local password verifier is
+    // created at first successful login, not during registration. Keeping the
+    // recovery code server-side prevents duplicating a device-only secret.
+    const account = {
+      id: serverAccountId(remote.session.baseUrl, remote.account.id),
+      provider: 'local', name: remote.account.name, email: remote.account.email,
+      password: null, recovery: null, createdAt: new Date().toISOString(),
+      loginHistory: [], server: { baseUrl: remote.session.baseUrl, account: remote.account },
+    };
     const env = ref.current;
     let notice = '';
     try { await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: account }, profiles: { ...env.profiles, [account.id]: createProfile(account) } }, assertCurrent); }
     catch (error) { assertCurrent(); notice = 'Tài khoản đã được tạo trên máy chủ. Chưa lưu được hồ sơ trên thiết bị; hãy lưu mã khôi phục rồi đăng nhập lại.'; }
     finally { void discardSocial(remote); }
-    return { ok: true, account: publicAccount(account), recoveryCode, notice };
+    return { ok: true, account: publicAccount(account), recoveryCode: remote.recoveryCode, notice };
   }), [withAuth, commitAuth]);
   const loginAccount = useCallback(input => withAuth(async () => {
     const assertCurrent = authGuard(input);
