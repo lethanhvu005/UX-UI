@@ -64,7 +64,7 @@ export function Community() {
     const timer = setInterval(() => { if (AppState.currentState === 'active') void loadRef.current({ silent: true }); }, 12000);
     return () => { version.current++; clearInterval(timer); };
   }, [social.scopeKey, social.status]);
-  const all = serverPosts;
+  const all = social.status === 'ready' ? serverPosts : [];
   const posts = all.filter(post => !(store.hiddenPosts || []).includes(post.id))
     .filter(post => tab !== 'saved' || (store.savedPosts || []).includes(post.id))
     .filter(post => tab !== 'mine' || ownPost(post))
@@ -79,6 +79,13 @@ export function Community() {
       setServerPosts(old => old.map(p => p.id === postId ? { ...p, commentCount: response.comments.length } : p));
     } catch (error) { setNotice(error.message || 'Không tải được bình luận.'); }
   };
+  useEffect(() => {
+    if (!commentPost?.id || social.status !== 'ready') return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void loadComments(commentPost.id);
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [commentPost?.id, social.scopeKey, social.status]);
   const saveComment = async () => {
     const content = commentText.trim();
     if (!commentPost || !content || commentBusy.current || social.status !== 'ready') return;
