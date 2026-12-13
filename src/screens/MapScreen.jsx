@@ -11,6 +11,7 @@ import { BinIcon } from '../components/BinIcon';
 import { BinChoice, BinFilters, BinLegend, BinObservationEditor, ObservationBadge, materialSummary } from '../components/BinExplorerTools';
 import { BIN_KINDS, BIN_MATERIALS, filterBinPlaces, getPlaceKind, getPlaceMaterialIds } from '../services/binCatalog';
 import { DEFAULT_VIEW, fitCoordinates } from '../services/mapMath';
+import { fetchCollectionPoints } from '../services/collectionPoints';
 import { discoverRecycling, getDiscoveryStatus, durationLabel, fetchTransportRoute, routeDistanceLabel, searchMapAddress } from '../services/mapNetwork';
 import { distanceLabel, distanceMeters, mapsDirectionsUrl, mapsSearchUrl, PLACE_CATEGORIES, SAMPLE_PLACES, TRAVEL_MODES, validCoordinates, validatePlace } from '../services/places';
 
@@ -33,6 +34,7 @@ export function MapScreen() {
   const [observedStatus,setObservedStatus]=useState('all');
   const [savedOnly,setSavedOnly]=useState(false);
   const [discovery,setDiscovery]=useState(preferences.discovery??null);
+  const [serverPoints,setServerPoints]=useState(null);
   const [radius,setRadius]=useState(1000);
   const [showSamples,setShowSamples]=useState(preferences.showSampleBins!==false);
   const [discoveryStatus,setDiscoveryStatus]=useState(()=>getDiscoveryStatus());
@@ -57,7 +59,7 @@ export function MapScreen() {
   const savedIds=preferences.savedPlaceIds??[];
   const travelMode=TRAVEL_MODES.some(m=>m.id===preferences.mode)?preferences.mode:'driving';
   const legacy=SAMPLE_PLACES.filter(p=>savedIds.includes(p.id)||(preferences.stops??[]).includes(p.id));
-  const allPlaces=unique([...DA_NANG_SAMPLE_BINS,...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy]).map(refreshSampleBinName);
+  const allPlaces=unique([...(serverPoints ?? DA_NANG_SAMPLE_BINS),...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy]).map(refreshSampleBinName);
   const observations=store.binObservations??{};
   const distanceBasis=origin?(originSource==='gps'?'Vị trí của bạn':'Điểm xuất phát'):'Tâm bản đồ';
   const selectedPlace=allPlaces.find(p=>p.id===selected?.id)??selected;
@@ -71,6 +73,17 @@ export function MapScreen() {
   const applyFilters=next=>{setKind(next.kind);setMaterial(next.material);setMaxDistance(next.maxDistance);setSort(next.sort);setObservedStatus(next.observedStatus);setCategory(next.category);setSavedOnly(next.savedOnly);setSelected(null);setModal(null);};
   const updatePreferences=patch=>store.update(s=>({mapPreferences:{...(s.mapPreferences??{}),...patch}}));
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;Object.values(active.current).forEach(c=>c?.abort());};},[]);
+  useEffect(()=>{
+    let live=true;
+    const controller=new AbortController();
+    async function refresh(){
+      try{const points=await fetchCollectionPoints({signal:controller.signal});if(live)setServerPoints(points);}
+      catch{/* Retain last successful server snapshot, or offline demo points. */}
+    }
+    refresh();
+    const timer=setInterval(refresh,15000);
+    return()=>{live=false;controller.abort();clearInterval(timer);};
+  },[]);
   useEffect(()=>{
     if(discoveryStatus.retryAt<=Date.now())return;
     const timer=setInterval(()=>{const status=getDiscoveryStatus();setDiscoveryStatus(status);if(!status.blocked)clearInterval(timer);},1000);
