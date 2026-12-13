@@ -71,6 +71,31 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
         const { client } = get();
         return client.runScoped(async signal => { const value = await client.loadMedia(mediaId, { signal }); return socialMediaUri(value, { signal, cacheKey: binding.session.key }); }, options);
       },
+      // All community actions are scoped to the signed-in account. A logout
+      // cancels in-flight requests and prevents responses leaking to the next user.
+      listPosts: (...args) => run('listPosts', ...args),
+      createPost: (...args) => run('createPost', ...args),
+      editPost: (...args) => run('editPost', ...args),
+      deletePost: (...args) => run('deletePost', ...args),
+      listComments: (...args) => run('listComments', ...args),
+      createComment: (...args) => run('createComment', ...args),
+      editComment: (...args) => run('editComment', ...args),
+      deleteComment: (...args) => run('deleteComment', ...args),
+      setLike: (...args) => run('setLike', ...args),
+      async uploadPostImage(input, options = {}) {
+        const { client } = get();
+        return client.runScoped(async signal => {
+          const body = await prepareSocialMedia({ kind: 'image', uri: input.uri, clientId: input.clientId }, { signal });
+          return client.uploadPostImage(body, { signal });
+        }, options);
+      },
+      async loadPostImage(id, options = {}) {
+        const { client } = get();
+        return client.runScoped(async signal => {
+          const value = await client.loadPostImage(id, { signal });
+          return socialMediaUri(value, { signal, cacheKey: binding.session.key });
+        }, options);
+      },
     };
   }, [connectionKey, accountId, publish]);
   // An account/server change may render before the previous effect cleans up.
