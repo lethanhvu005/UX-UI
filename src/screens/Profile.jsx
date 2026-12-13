@@ -345,7 +345,6 @@ function LocalMessages() {
       {FRIENDS.slice(0, 3).map(f => <Press key={f.id || f.avatar} label={f.name} onPress={() => openChat(f)} style={{ alignItems: 'center', width: z(80), paddingTop: z(28) }}><Img name={f.avatar} style={{ width: z(76), height: z(76), borderRadius: z(38) }} /><Txt s={13} style={{ marginTop: z(4) }}>{f.name}</Txt></Press>)}
     </ScrollView>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: z(26), marginTop: z(24), marginBottom: z(10) }}><Txt s={14} w="700">Tin nhắn</Txt><Press label="Trò chơi" onPress={() => nav.go('games')}><Txt s={14} w="700" c={C.green}>Trò chơi</Txt></Press></View>
-    <Txt s={11} c="#788878" style={{ marginHorizontal: z(26), marginBottom: z(8) }}>5 hồ sơ minh họa. Hội thoại được lưu trên thiết bị, chưa kết nối gửi tin trực tuyến.</Txt>
     {shown.map(f => {
       const messages = store.conversations?.[f.id || f.avatar] ?? [];
       const last = messages.at(-1);
