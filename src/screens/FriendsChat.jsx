@@ -30,7 +30,9 @@ function useForeground() {
 
 function ConnectionNotice({ social, onRetry }) {
   const nav = useNav();
-  if (social.status === 'ready') return null;
+  // Do not display a passive connectivity banner while initial loading runs.
+  // Show this panel only for states that require user action.
+  if (social.status === 'ready' || social.status === 'connecting') return null;
   const signing = ['guest', 'needs-login', 'expired'].includes(social.status);
   return <View style={st.notice}>
     {social.status === 'connecting' && <ActivityIndicator size="small" color={C.green} />}
