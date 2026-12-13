@@ -152,8 +152,8 @@ export function Community() {
           const pInfo = privacyInfo(privacyOf(post));
           return <View key={post.id} style={st.post}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Img name={isMine ? store.user.avatar || 'av_nonla_big' : post.avatar} style={{ width: z(52), height: z(52), borderRadius: z(26) }} />
-              <View style={{ flex: 1, marginLeft: z(12) }}><Txt s={16} w="600">{isMine ? store.user.name : post.name}</Txt><View style={{ flexDirection: 'row', alignItems: 'center', gap: z(5), marginTop: z(5) }}><Icon name={pInfo[0]} size={12} color={C.grey} /><Txt s={11} c={C.grey}>{when(post)}{post.editedAt ? ' · Đã sửa' : ''}</Txt></View></View>
+              <Img name={post.avatar} style={{ width: z(52), height: z(52), borderRadius: z(26) }} />
+              <View style={{ flex: 1, marginLeft: z(12) }}><Txt s={16} w="600">{post.name}</Txt><View style={{ flexDirection: 'row', alignItems: 'center', gap: z(5), marginTop: z(5) }}><Icon name={pInfo[0]} size={12} color={C.grey} /><Txt s={11} c={C.grey}>{when(post)}{post.editedAt ? ' · Đã sửa' : ''}</Txt></View></View>
               <Press label="Tùy chọn bài viết" onPress={() => setMenu(post)} style={{ padding: z(10) }}><Icon name="ellipsis-vertical" size={22} /></Press>
             </View>
             {post.feeling ? <Txt s={12} c="#666" style={{ marginTop: z(8) }}>{post.feeling}</Txt> : null}
@@ -169,6 +169,7 @@ export function Community() {
             </View>
           </View>;
         })}
+        {social.status === 'ready' && <Btn title="Làm mới bài viết" onPress={() => loadPosts()} style={{ marginHorizontal: z(18), marginTop: z(12) }} bg="#e3f2dc" color={C.greenDeep} />}
         {social.status === 'ready' && hasMore && <Btn title="Tải thêm bài viết" onPress={() => loadPosts({append:true})} style={{ margin: z(18) }} />}
       </Scroll>
       <Overlay visible={!!menu} onClose={() => setMenu(null)}><View style={st.sheet}><CloseX onPress={() => setMenu(null)} style={st.x} /><Txt s={20} w="700" style={{ marginBottom: z(18) }}>Tùy chọn bài viết</Txt>
