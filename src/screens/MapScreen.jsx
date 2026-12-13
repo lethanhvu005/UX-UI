@@ -37,6 +37,8 @@ export function MapScreen() {
   const [serverPoints,setServerPoints]=useState(null);
   const [radius,setRadius]=useState(1000);
   const [showSamples,setShowSamples]=useState(preferences.showSampleBins!==false);
+  const [areaOpen,setAreaOpen]=useState(false);
+  const [selectedArea,setSelectedArea]=useState(null);
   const [discoveryStatus,setDiscoveryStatus]=useState(()=>getDiscoveryStatus());
   const [initialPoint,setInitialPoint]=useState(null);
   const [loading,setLoading]=useState(false);
@@ -133,7 +135,7 @@ export function MapScreen() {
   };
   const cancelDiscovery=()=>{active.current.discover?.abort();setLoading(false);setNotice('Đã dừng tìm địa điểm. Bạn vẫn có thể chọn điểm hoặc xem dữ liệu đã có.');};
   const toggleSamples=()=>{const next=!showSamples;setShowSamples(next);updatePreferences({showSampleBins:next});setSelected(null);setNotice('');};
-  const focusSampleRegion=region=>{clearFilters();cancelRoute();setSelected(null);setMode('map');setSearchMode('bins');setShowSamples(true);setViewport(region.viewport);updatePreferences({viewport:region.viewport,showSampleBins:true});setError('');setNotice('');};
+  const focusSampleRegion=region=>{setSelectedArea(region.id);setAreaOpen(false);clearFilters();cancelRoute();setSelected(null);setMode('map');setSearchMode('bins');setShowSamples(true);setViewport(region.viewport);updatePreferences({viewport:region.viewport,showSampleBins:true});setError('');setNotice('');};
   const findNearby=async()=>{const request=++nearbyRequest.current;const coords=await locate();if(coords&&mounted.current&&request===nearbyRequest.current){setOrigin(coords);setOriginSource('gps');setViewport({...coords,zoom:16});updatePreferences({viewport:{...coords,zoom:16}});cancelRoute();await discover(coords);}};
   const searchAddress=async()=>{
     if(searching)return;active.current.search?.abort();const controller=new AbortController();active.current.search=controller;
@@ -202,10 +204,25 @@ export function MapScreen() {
           <Press label="Quanh tôi" onPress={findNearby} disabled={locating||loading} style={[st.locate,(locating||loading)&&{opacity:0.55}]}>{locating?<ActivityIndicator size="small" color={C.greenDeep}/>:<Icon name="locate-outline" size={17} color={C.greenDeep}/>}<Txt s={11} w="700" c={C.greenDeep}>Quanh tôi</Txt></Press>
         </View>
       </View>
-      {(!compactMap||!filteredSelected||mode==='list')&&<View style={st.areaRow}><Txt s={10} w="600" c="#73866a">Khu vực gần đây</Txt><ScrollView horizontal style={{height:31,flex:1,flexGrow:1}} showsHorizontalScrollIndicator={false} contentContainerStyle={st.sampleRegions}>
-        <Press label="Hiển thị các vị trí chưa xác minh" accessibilityRole="checkbox" accessibilityState={{checked:showSamples}} onPress={toggleSamples} style={st.sampleToggle}><Icon name={showSamples?'checkbox':'square-outline'} size={17} color={C.greenDeep}/></Press>
-        {MAP_SAMPLE_REGIONS.map(region=><Press key={region.id} label={region.label} onPress={()=>focusSampleRegion(region)} style={st.regionButton}><Txt s={10} w="600" c={C.greenDeep}>{region.label}</Txt></Press>)}
-      </ScrollView></View>}
+      {(!compactMap||!filteredSelected||mode==='list')&&<View style={st.areaWrapper}>
+        <Press label="Chọn khu vực trên bản đồ" accessibilityState={{expanded:areaOpen}} onPress={()=>setAreaOpen(open=>!open)} style={[st.areaDropdown,areaOpen&&st.areaDropdownOpen]}>
+          <Icon name="location-outline" size={16} color={C.greenDeep}/>
+          <Txt s={12} w="700" c={C.greenDeep} style={{flex:1}} numberOfLines={1}>{selectedArea?MAP_SAMPLE_REGIONS.find(region=>region.id===selectedArea)?.label||'Khu vực gần đây':'Khu vực gần đây'}</Txt>
+          <Icon name={areaOpen?'chevron-up':'chevron-down'} size={18} color={C.greenDeep}/>
+        </Press>
+        {areaOpen&&<View style={st.areaMenu}>
+          {MAP_SAMPLE_REGIONS.map(region=><Press key={region.id} label={'Chọn '+region.label} onPress={()=>focusSampleRegion(region)} style={[st.areaOption,selectedArea===region.id&&st.areaOptionSelected]}>
+            <Icon name="location-outline" size={15} color={C.greenDeep}/>
+            <Txt s={12} w={selectedArea===region.id?'700':'500'} c={C.greenDeep} style={{flex:1}}>{region.label}</Txt>
+            {selectedArea===region.id&&<Icon name="checkmark" size={17} color={C.greenDeep}/>}
+          </Press>)}
+          <View style={st.areaDivider}/>
+          <Press label="Hiển thị các vị trí chưa xác minh" accessibilityRole="checkbox" accessibilityState={{checked:showSamples}} onPress={toggleSamples} style={st.areaOption}>
+            <Icon name={showSamples?'checkbox':'square-outline'} size={17} color={C.greenDeep}/>
+            <Txt s={11} c="#61785b">Hiển thị vị trí chưa xác minh</Txt>
+          </Press>
+        </View>}
+      </View>}
       <View style={st.resultsLine}><Txt s={10} c="#6e8064" style={{flex:1}} accessibilityLiveRegion="polite" numberOfLines={1}>{places.length} điểm · {distanceBasis} · đường chim bay{category!=='all'?` · ${PLACE_CATEGORIES.find(row=>row[0]===category)?.[1]??category}`:''}</Txt>{(activeFilterCount>0||(searchMode==='bins'&&!!query))&&<Press label="Xóa bộ lọc" onPress={clearFilters} style={{paddingVertical:4}}><Txt s={10} w="700" c={C.greenDeep}>Xóa lọc</Txt></Press>}</View>
       {mode==='map'&&<View style={{flex:1,minHeight:compactMap?150:210}}><RecyclingMap viewport={viewport} onViewportChange={saveCamera} onLongPress={addAtPoint} markers={places} selectedId={filteredSelected?.id} onSelect={p=>choosePlace(p)} origin={origin} observations={observations} onClusterPickerChange={setClusterPickerOpen} style={{flex:1,minHeight:150}}/>{!clusterPickerOpen&&<View style={st.discoveryDock}><Press label="Đổi bán kính tìm kiếm" onPress={()=>setRadius(r=>r===3000?5000:r===5000?1000:3000)} style={st.radius}><Txt s={11} w="700" c={C.greenDeep}>{radius/1000} km</Txt></Press><Press label={loading?'Hủy tìm địa điểm':'Tìm thùng rác quanh khu vực này'} onPress={loading?cancelDiscovery:()=>discover()} style={st.discoverButton}>{loading?<Icon name="stop-circle-outline" size={17} color="#fff"/>:<Icon name="search-outline" size={17} color="#fff"/>}<Txt s={12} w="700" c="#fff">{loading?'Dừng tìm':'Tìm quanh đây'}</Txt></Press>{!!discovery&&<Press label="Tải mới khu vực này" onPress={()=>discover(null,{forceRefresh:true})} disabled={loading||cooldownSeconds>0} style={st.refreshButton}><Icon name="refresh" size={16} color={C.greenDeep}/>{cooldownSeconds>0&&<Txt s={9} c={C.greenDeep}>{cooldownSeconds}s</Txt>}</Press>}</View>}</View>}
       {mode==='list'?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:14,paddingBottom:bottomPadding+15,gap:10}}>
@@ -312,7 +329,7 @@ const st=StyleSheet.create({
   searchModes:{flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:14,paddingBottom:5},searchMode:{paddingHorizontal:10,paddingVertical:5,borderRadius:14},filterButton:{minHeight:34,minWidth:36,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:3,paddingHorizontal:9,borderRadius:11,backgroundColor:'#f0f6ed',borderWidth:1,borderColor:'#e0eadb'},filterButtonActive:{backgroundColor:'#dfedd6',borderColor:'#b8d6b0'},resultsLine:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:15,paddingBottom:7},
   searchBox:{marginHorizontal:14,marginBottom:6,paddingLeft:11,paddingRight:4,borderRadius:16,backgroundColor:'#fff',borderWidth:1,borderColor:'#dbe7d6',flexDirection:'row',alignItems:'center',gap:6},searchInput:{flex:1,minHeight:40,fontSize:12,color:'#20311d'},searchGo:{width:32,height:32,borderRadius:12,backgroundColor:C.green,alignItems:'center',justifyContent:'center'},
   filters:{paddingHorizontal:14,gap:6,paddingBottom:5,alignItems:'center'},chip:{borderRadius:18,paddingHorizontal:11,paddingVertical:6,backgroundColor:'#e4f1da'},toolbar:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginHorizontal:12,marginBottom:7,padding:5,minHeight:46,backgroundColor:'#fff',borderWidth:1,borderColor:'#e2eddd',borderRadius:16},viewSwitcher:{flexDirection:'row',alignItems:'center',gap:2,backgroundColor:'#eff5eb',borderRadius:12,padding:3,flexShrink:1},viewSwitchItem:{minHeight:32,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:4,paddingHorizontal:10,borderRadius:10},viewSwitchActive:{backgroundColor:C.greenDeep},toolbarActions:{flexDirection:'row',alignItems:'center',gap:6,flexShrink:0},locate:{minHeight:34,flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:9,backgroundColor:'#e8f3e3',borderRadius:11},
-  areaRow:{flexDirection:'row',alignItems:'center',gap:8,paddingLeft:14,paddingBottom:3},sampleRegions:{gap:6,alignItems:'center',paddingRight:14},sampleToggle:{width:27,height:27,alignItems:'center',justifyContent:'center',backgroundColor:'#e4efdc',borderRadius:9},regionButton:{backgroundColor:'#e4efdc',borderRadius:13,paddingHorizontal:10,paddingVertical:6},refreshButton:{backgroundColor:'#fff',borderRadius:16,minWidth:32,paddingHorizontal:7,alignItems:'center',justifyContent:'center'},
+  areaWrapper:{paddingHorizontal:14,paddingBottom:5},areaDropdown:{minHeight:34,flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,backgroundColor:'#edf5e9',borderWidth:1,borderColor:'#dce9d5',borderRadius:12},areaDropdownOpen:{backgroundColor:'#e5f1df',borderBottomLeftRadius:7,borderBottomRightRadius:7},areaMenu:{marginTop:4,padding:4,backgroundColor:'#fff',borderWidth:1,borderColor:'#dce9d5',borderRadius:13},areaOption:{minHeight:36,flexDirection:'row',alignItems:'center',gap:9,paddingHorizontal:10,borderRadius:9},areaOptionSelected:{backgroundColor:'#eaf5e5'},areaDivider:{height:1,backgroundColor:'#e7eee2',marginVertical:4,marginHorizontal:8},refreshButton:{backgroundColor:'#fff',borderRadius:16,minWidth:32,paddingHorizontal:7,alignItems:'center',justifyContent:'center'},
   discoveryDock:{position:'absolute',bottom:30,left:12,flexDirection:'row',gap:6},radius:{backgroundColor:'#fff',borderRadius:17,paddingHorizontal:11,justifyContent:'center'},discoverButton:{backgroundColor:C.greenDeep,borderRadius:18,paddingHorizontal:12,paddingVertical:10,flexDirection:'row',alignItems:'center',gap:7},
   bottomCards:{paddingTop:9,paddingBottom:100,backgroundColor:'#f3f8f0'},placeCard:{padding:14,backgroundColor:'#fff',borderRadius:15,borderWidth:1,borderColor:'#dfead7'},smallButton:{backgroundColor:C.green,borderRadius:16,paddingHorizontal:11,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:4},listTitle:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:10},empty:{padding:22,alignItems:'center',gap:14,backgroundColor:'#fff',borderRadius:18},
   addressPanel:{marginHorizontal:14,backgroundColor:'#fff',borderWidth:1,borderColor:'#dce7d5',borderRadius:12,maxHeight:250},addressRow:{padding:10,flexDirection:'row',gap:8,alignItems:'center',borderTopWidth:1,borderTopColor:'#ecf1e7'},
