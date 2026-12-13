@@ -9,6 +9,31 @@ const setup = t => { const server = createSocialService(); t.after(() => server.
 const open = async (t, options) => { const h = harness(options); t.after(() => h.unmount()); await h.flush(); return h; };
 const ready = h => h.until(s => s.social.status === 'ready');
 
+test('Signup uses server-generated recovery and never hashes a password on the phone before registration', async t => {
+  const server = setup(t), h = await open(t, { server });
+  const result = await h.store.registerAccount(user('fast-signup'));
+  assert.equal(result.ok, true);
+  assert.match(result.recoveryCode, /^[A-F0-9]{8}(?:-[A-F0-9]{8}){3}$/);
+  const registration = h.calls.find(call => call.action === 'register');
+  assert.ok(registration);
+  assert.equal(registration.body.recoveryVerifier, undefined, 'server generates the recovery verifier');
+  assert.deepEqual(Object.keys(registration.body).sort(), ['email', 'name', 'password']);
+  const saved = Object.values(h.disk.accounts).find(account => account.email === 'fast-signup@example.test');
+  assert.ok(saved?.server?.account?.id);
+  assert.equal(saved.password, null, 'registration does not block the device with PBKDF2');
+  assert.equal(saved.recovery, null, 'server owns the recovery secret');
+  assert.equal((await h.store.loginAccount(user('fast-signup'))).ok, true);
+  await ready(h);
+  assert.equal(h.store.account.email, 'fast-signup@example.test');
+  assert.ok(Object.values(h.disk.accounts).find(account => account.email === 'fast-signup@example.test')?.password?.hash,
+    'local password verifier is created only after verified sign-in');
+  const recovered = await h.store.resetAccountPassword({
+    email:'fast-signup@example.test', recoveryCode:result.recoveryCode, password:'NewPassword123!',
+  });
+  assert.equal(recovered.ok,true);
+  assert.ok(recovered.recoveryCode);
+});
+
 test('Two independent devices register, discover each other, send actual messages and sync read receipts', async t => {
   const server = setup(t), a = await open(t, { server }), b = await open(t, { server });
   const ar = await a.store.registerAccount(user('quang')), br = await b.store.registerAccount(user('kabun', 'Ka Bun'));
