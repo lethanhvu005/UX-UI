@@ -127,7 +127,15 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
     if (!/^[a-zA-Z0-9_.:-]+$/.test(clientId)) invalid();
     return transaction(() => {
       const previous = one('SELECT * FROM posts WHERE owner_id=? AND client_id=?', actor.id, clientId);
-      if (previous) return { post: view(actor,previous), created: false };
+      if (previous) {
+        const images = all('SELECT id FROM post_images WHERE post_id=? ORDER BY position,id',previous.id).map(row => row.id);
+        const same = previous.text === payload.text && previous.privacy === payload.privacy
+          && previous.feeling === payload.feeling && previous.place === payload.place
+          && previous.feeling_index === payload.feelingIndex
+          && JSON.stringify(images) === JSON.stringify(payload.images);
+        if (!same) reject(409,'IDEMPOTENCY_CONFLICT','Bài đăng đã thay đổi. Hãy gửi lượt mới.');
+        return { post: view(actor,previous), created:false };
+      }
       imageOwnership(actor,payload.images);
       const id = identifier('post'), at = now();
       run('INSERT INTO posts(id,owner_id,name,avatar,client_id,text,privacy,feeling,feeling_index,place,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -188,6 +196,8 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
   }
   function uploadImage(actor, body) {
     if (!isObject(body)) invalid();
+    // An upload abandoned by the composer must not consume the quota forever.
+    run('DELETE FROM post_images WHERE post_id IS NULL AND created_at<?',now()-24*60*60*1000);
     const clientId = clean(body.clientId,100,true);
     if (!/^[a-zA-Z0-9_.:-]+$/.test(clientId)) invalid();
     const image = decodeMedia({kind:'image',mimeType:body.mimeType,data:body.data});
