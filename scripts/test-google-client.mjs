@@ -30,12 +30,12 @@ const ok = user => ({ok:true,status:200,json:async()=>({user})});
 const sdk = extra => ({ GoogleSignin: { configure(){}, signIn:async()=>({type:'success',data:{idToken:token,user:{id:'untrusted-sdk-id',name:'SDK raw name'}}}), ...extra }, statusCodes:{SIGN_IN_CANCELLED:'CANCEL',IN_PROGRESS:'BUSY'} });
 const deferred = () => { let resolve,reject; const promise=new Promise((a,b)=>{resolve=a;reject=b}); return {promise,resolve,reject}; };
 
-test('Expo Go, web, Android and mismatched configuration do not load the native SDK', async () => {
+test('Expo Go, web, unconfigured Android and mismatched configuration do not load the native SDK', async () => {
   assert.equal(client.googleSignInAvailability().code,'EXPO_GO');
   const blocked = [
     [{...runtime,executionEnvironment:'storeClient'},'EXPO_GO'],
     [{...runtime,platform:'web'},'WEB_UNSUPPORTED'],
-    [{...runtime,platform:'android'},'ANDROID_UNSUPPORTED'],
+    [{...runtime,platform:'android'},'ANDROID_CONFIG_REQUIRED'],
     [{...runtime,webClientId:''},'CONFIGURATION'],
     [{...runtime,webClientId:'999-web.apps.googleusercontent.com'},'CONFIGURATION'],
     [{...runtime,bundleIdentifier:'com.other.app'},'CONFIGURATION'],
@@ -53,6 +53,24 @@ test('Only gateway-verified allowlisted identity reaches the store; tokens go on
   assert.equal(request.url,baseUrl+'/api/auth/google');assert.deepEqual(JSON.parse(request.options.body),{idToken:token});
   assert.equal(request.options.credentials,'omit');assert.equal(request.options.redirect,'error');
   assert.deepEqual(user,verified);assert.equal(JSON.stringify(user).includes('must-not-escape'),false);assert.equal(user.sub,'subject-a');
+});
+
+test('Configured Android native build reaches the same verified gateway, never the untrusted SDK profile', async () => {
+  const android = { ...runtime, platform:'android', androidPackage:'com.greenlife.coursework',
+    expectedAndroidPackage:'com.greenlife.coursework', androidClientId:'123-android.apps.googleusercontent.com' };
+  assert.equal(client.googleSignInAvailability(android).available,true);
+  assert.equal(client.googleSignInAvailability({ ...android, androidClientId:'999-android.apps.googleusercontent.com' }).code,'ANDROID_CONFIG_REQUIRED');
+  assert.equal(client.googleSignInAvailability({ ...android, androidPackage:'com.other' }).code,'ANDROID_CONFIG_REQUIRED');
+  let config, request;
+  const user = await client.signInWithGoogle({runtime:android,baseUrl,loadSDK:async()=>sdk({configure:options=>config=options}),
+    fetchImpl:async(url,options)=>{request={url,options};return ok(verified)}});
+  assert.deepEqual(config,{webClientId:android.webClientId,offlineAccess:false});
+  assert.equal(request.url,baseUrl+'/api/auth/google');
+  assert.deepEqual(JSON.parse(request.options.body),{idToken:token});
+  assert.deepEqual(user,verified);
+  let signedOut=false;
+  await client.signOutGoogle({runtime:android,loadSDK:async()=>sdk({signOut:async()=>{signedOut=true;}})});
+  assert.equal(signedOut,true);
 });
 
 test('Provider identity separates same-email accounts; local password/recovery/PIN cannot modify Google accounts', async () => {
