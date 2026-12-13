@@ -26,13 +26,24 @@ EXPO_PUBLIC_API_URL=https://dia-chi-api-cua-ban
 
 Đây là vị trí cấu hình, không phải địa chỉ dịch vụ đã triển khai. Đổi biến `EXPO_PUBLIC_` cần khởi động lại Expo/xuất lại bundle. Metro tunnel chỉ chuyển tiếp app, không chuyển tiếp API tin nhắn. Với web ở tên miền riêng, máy chủ cần `API_ALLOWED_ORIGINS` chứa đúng origin của trang web.
 
+## Nếu đăng ký/đăng nhập email không được
+
+1. Trên màn **Đăng ký/Đăng nhập**, nhấn **Kiểm tra kết nối máy chủ**. Nếu báo chưa kết nối, đây là lỗi mạng/cấu hình API chứ không phải mật khẩu.
+2. Mở máy tính chạy `npm start -- --clear` (Node.js 22.13+), giữ terminal này mở. Máy chủ tài khoản chạy ở cổng **8787**.
+3. Trên **điện thoại** (cùng Wi-Fi) mở `http://<IP-máy-tính>:8787/api/health`. Phản hồi phải có `"ok":true` và `"socialConfigured":true`. Nếu điện thoại không truy cập được, kiểm tra firewall Windows, địa chỉ IP và chế độ mạng Wi-Fi. **Không dùng localhost trên điện thoại** để trỏ tới máy tính.
+4. Nếu dùng `--tunnel`, Metro tunnel chỉ phục vụ app; API cần một URL HTTPS truy cập được từ điện thoại, đặt bằng `EXPO_PUBLIC_API_URL`. Với máy chủ HTTPS, cũng kiểm tra `API_ALLOWED_ORIGINS` nếu chạy trên web.
+5. Khi mạng đã thông, nhập tên, email hợp lệ và mật khẩu **từ 8 ký tự, có chữ và số**. Mỗi email được đăng ký một lần trên cùng máy chủ. Nếu đã đăng ký, dùng **Đăng nhập** hoặc mã khôi phục, đừng đăng ký lại.
+6. Khi thành công, **lưu mã khôi phục** xuất hiện trên app rồi mới chuyển sang đăng nhập. Nếu API đã lưu tài khoản nhưng thiết bị lưu hồ sơ thất bại, thử đăng nhập lại bằng tài khoản đó.
+
+**Không cần GEMINI_API_KEY để đăng ký tài khoản.** Dữ liệu tài khoản và tin nhắn lưu trong `server/data/social.sqlite`; không xóa file này khi muốn giữ tài khoản đã tạo.
+
 ## Tài khoản đã có ở bản trước
 
 Tài khoản cũ trên thiết bị được liên kết khi đăng nhập bằng mật khẩu đúng và máy chủ đang chạy. Hồ sơ đã lưu, điểm, lượt quét, mã PIN và lịch sử trên máy đó được giữ. Nếu email đã tồn tại trên máy chủ, phải xác thực bằng mật khẩu của tài khoản trên máy chủ; app không ghi đè mật khẩu chỉ vì trùng email.
 
 Tài khoản đã liên kết cần máy chủ để đăng nhập lại. Tài khoản cũ chưa liên kết có thể tiếp tục dùng dữ liệu cục bộ khi không kết nối được, nhưng màn Bạn bè sẽ yêu cầu kết nối/đăng nhập lại để dùng tin nhắn thật.
 
-Google trên iOS vẫn cần bản cài development như [hướng dẫn Google](GOOGLE_DANG_NHAP_IOS.md). Sau khi máy chủ xác minh Google thành công, app nhận phiên tin nhắn. Danh tính Google và tài khoản mật khẩu có email giống nhau vẫn là hai tài khoản riêng. Expo Go dùng được đăng ký/đăng nhập bằng email và mật khẩu; nút Google trong Expo Go mở hướng dẫn cài bản iPhone.
+Google Sign-In trên iOS/Android cần **development build hoặc bản cài native**, không chạy được trong Expo Go. Xem [hướng dẫn iOS](GOOGLE_DANG_NHAP_IOS.md) hoặc [hướng dẫn Android](GOOGLE_DANG_NHAP_ANDROID.md). Android cần tạo Android OAuth Client ID đúng package/SHA-1 và đặt `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` trong môi trường app và máy chủ trước khi build. Sau khi máy chủ xác minh Google thành công, app nhận phiên tin nhắn. Danh tính Google và tài khoản mật khẩu có email giống nhau vẫn là hai tài khoản riêng. Expo Go vẫn hỗ trợ đăng ký/đăng nhập bằng email và mật khẩu khi API đang kết nối được.
 
 ## Nội dung đã hỗ trợ
 
