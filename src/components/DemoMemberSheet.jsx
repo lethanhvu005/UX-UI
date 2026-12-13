@@ -26,7 +26,6 @@ export function DemoMemberSheet({ member, onClose }) {
         {ranked && <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8), marginTop: z(18) }}>
           <Icon name="leaf" size={21} color={C.green} /><Txt s={14} w="700">{ranked.points} điểm · Hạng {ranked.rank}/{ranking.length}</Txt>
         </View>}
-        <Txt s={11} c={C.grey} center style={{ marginTop: z(12), lineHeight: z(16) }}>{profile.isCurrentUser ? 'Tên và ảnh đồng bộ từ hồ sơ của bạn. Điểm là tổng tích lũy trên thiết bị, không phải số dư dùng đổi quà.' : 'Ảnh, phần giới thiệu và điểm của thành viên này là dữ liệu minh họa.'}</Txt>
         <Btn title="Đóng hồ sơ" onPress={onClose} h={42} s={14} style={{ width: '100%', marginTop: z(20) }} />
       </ScrollView>}
     </View>
