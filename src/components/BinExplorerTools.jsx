@@ -37,7 +37,6 @@ export function BinFilters({ filters, onApply, onClose, distanceBasis, searchRad
   return <View style={styles.modal}>
     <ModalHeading title="Bộ lọc thùng rác" onClose={onClose} />
     <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 480 }} contentContainerStyle={{ paddingVertical: 8 }}>
-      <Txt s={11} c="#718366" style={{ lineHeight: 17 }}>Lọc các địa điểm đã tải hoặc đã lưu. Đang tìm dữ liệu trong bán kính {searchRadius / 1000} km quanh tâm bản đồ.</Txt>
       <Txt s={13} w="700" style={styles.section}>Loại địa điểm</Txt>
       <View style={styles.choices}><BinChoice label="Tất cả loại" active={draft.kind === 'all'} onPress={() => patch({ kind: 'all' })} />{BIN_KINDS.map(item => <BinChoice key={item.id} {...item} active={draft.kind === item.id} onPress={() => patch({ kind: item.id })} accessibilityLabel={`Loại ${item.label}`} />)}</View>
       <Txt s={13} w="700" style={styles.section}>Vật liệu tiếp nhận</Txt>
