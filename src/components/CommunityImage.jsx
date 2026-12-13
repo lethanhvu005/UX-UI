@@ -6,8 +6,8 @@ import { Img } from '../ui';
 // in a public image URL. Cache only a small, session-scoped set in memory.
 const cache = new Map();
 const MAX_ITEMS = 60;
-export function CommunityImage({ social, imageId, style, mode = 'cover' }) {
-  const scopedId = (social?.scopeKey || 'guest') + ':' + imageId;
+export function CommunityImage({ social, imageId, version = 0, style, mode = 'cover' }) {
+  const scopedId = (social?.scopeKey || 'guest') + ':' + imageId + ':' + version;
   const [uri, setUri] = useState(() => cache.get(scopedId) || null);
   useEffect(() => {
     let live = true;
