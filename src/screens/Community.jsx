@@ -11,7 +11,7 @@ import { CommunityImage } from '../components/CommunityImage';
 
 const PRIVACY = [
   ['earth', 'Công khai', 'public', 'Lưu lựa chọn công khai cho bài viết.'],
-  ['people', 'Bạn bè', 'friends', 'Lưu lựa chọn chia sẻ với bạn bè.'],
+  ['people', 'Bạn bè', 'friends', 'Chỉ bạn xem cho đến khi kết bạn được xác minh.'],
   ['lock-closed', 'Chỉ mình tôi', 'private', 'Giữ bài viết trong mục cá nhân.'],
 ];
 const FEELINGS = [['😊', 'Hạnh phúc'], ['😲', 'Bất ngờ'], ['🤭', 'Vui vẻ'], ['🥰', 'Yêu thương'], ['😋', 'Đáng yêu'], ['😟', 'Lo lắng'], ['😌', 'Chill'], ['😎', 'Ngầu']];
@@ -185,7 +185,8 @@ export function Community() {
 export function CreatePost() {
   const nav = useNav();
   const store = useStore();
-  const original = (store.posts || []).find(post => post.id === nav.route.params?.id);
+  const social = store.social;
+  const original = nav.route.params?.post || null;
   const [text, setText] = useState(original?.text || '');
   const [privacy, setPrivacy] = useState(privacyOf(original));
   const [feeling, setFeeling] = useState(original?.feelingIndex ?? null);
@@ -209,16 +210,32 @@ export function CreatePost() {
   }, [modified, phase]);
   const post = async () => {
     if (!canPost || busy.current) return;
-    if (original?.ownerId && original.ownerId !== owner(store)) { setError('Bạn chỉ có thể sửa bài viết của mình.'); return; }
+    if (original?.ownerId && original.ownerId !== social.accountId) { setError('Bạn chỉ có thể sửa bài viết của mình.'); return; }
     busy.current = true; Keyboard.dismiss(); setError(''); setPhase('saving');
     try {
-      const newPost = { ...original, id: composeId.current, ownerId: owner(store), name: store.user.name, avatar: store.user.avatar || 'av_nonla_big',
-        createdAt: composedAt.current, ...(original ? { editedAt: new Date().toISOString() } : {}), text: text.trim(), images, privacy,
-        likes: original?.likes || 0, feelingIndex: feeling, place, feeling: [feeling != null && `đang cảm thấy ${FEELINGS[feeling]?.[1] || ''} ${FEELINGS[feeling]?.[0] || ''}`, place && `tại ${place}`].filter(Boolean).join(' ') };
-      const saved = await store.update(s => ({ posts: (s.posts || []).some(item => item.id === newPost.id) ? (s.posts || []).map(item => item.id === newPost.id ? newPost : item) : [newPost, ...(s.posts || [])] }));
-      if (saved?.ok === false) { setError(saved.message || 'Chưa lưu được bài viết vào thiết bị. Hãy thử lại.'); setPhase('edit'); }
-      else setPhase('done');
-    } catch { setError('Chưa lưu được bài viết. Vui lòng thử lại.'); setPhase('edit'); }
+      if (social.status !== 'ready') throw new Error('Chưa kết nối máy chủ Cộng đồng. Hãy đăng nhập lại hoặc kiểm tra mạng.');
+      const uploaded = [];
+      for (const [index, uri] of images.entries()) {
+        if (/^cimg_[a-f0-9]{24}$/.test(uri)) uploaded.push(uri);
+        else {
+          const result = await social.uploadPostImage({ uri, clientId: 'postimg:' + composeId.current + ':' + index });
+          if (!result?.image?.id) throw new Error('Không tải được ảnh lên máy chủ.');
+          uploaded.push(result.image.id);
+        }
+      }
+      const payload = {
+        clientId: composeId.current, text: text.trim(), images: uploaded, privacy,
+        feelingIndex: feeling, place, feeling: [feeling != null && 'đang cảm thấy ' + (FEELINGS[feeling]?.[1] || '') + ' ' + (FEELINGS[feeling]?.[0] || ''), place && 'tại ' + place].filter(Boolean).join(' '),
+      };
+      const saved = original
+        ? await social.editPost({ ...payload, id: original.id })
+        : await social.createPost(payload);
+      if (!saved?.post?.id) throw new Error('Máy chủ chưa xác nhận bài viết.');
+      setPhase('done');
+    } catch (error) {
+      setError(error?.message || 'Chưa đăng được bài lên máy chủ. Hãy thử lại.');
+      setPhase('edit');
+    }
     finally { busy.current = false; }
   };
   const pickDevice = async camera => {
@@ -251,9 +268,8 @@ export function CreatePost() {
           <TextInput value={text} onChangeText={setText} multiline maxLength={3000} placeholder="Hi, bạn đang nghĩ gì?" accessibilityLabel="Nội dung bài viết" placeholderTextColor="#777" style={{ fontSize: z(15), minHeight: z(130), marginTop: z(18), textAlignVertical: 'top', color: C.black, lineHeight: z(22) }} />
           <Txt s={11} c={C.grey} style={{ textAlign: 'right', marginBottom: z(12) }}>{text.length}/3000</Txt>
           {error ? <View style={st.notice}><Txt s={12} c={C.red} style={{ flex: 1 }} accessibilityLiveRegion="polite">{error}</Txt>{permissionBlocked && <Press label="Mở cài đặt quyền camera" onPress={() => Linking.openSettings().catch(() => {})}><Txt s={12} c={C.green}>Cài đặt</Txt></Press>}</View> : null}
-          {images.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: z(12) }}>{images.map(uri => <View key={uri} style={st.picked}><Img name={uri} style={{ width: '100%', height: '100%', borderRadius: z(10) }} /><Press label="Bỏ ảnh khỏi bài viết" onPress={() => setImages(current => current.filter(item => item !== uri))} style={st.removeImage}><Icon name="close" size={18} color={C.white} /></Press></View>)}</View>}
+          {images.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: z(12) }}>{images.map(uri => <View key={uri} style={st.picked}>{/^cimg_[a-f0-9]{24}$/.test(uri) ? <CommunityImage social={social} imageId={uri} style={{ width: '100%', height: '100%', borderRadius: z(10) }} /> : <Img name={uri} style={{ width: '100%', height: '100%', borderRadius: z(10) }} />}<Press label="Bỏ ảnh khỏi bài viết" onPress={() => setImages(current => current.filter(item => item !== uri))} style={st.removeImage}><Icon name="close" size={18} color={C.white} /></Press></View>)}</View>}
           {!editing && <View style={{ marginTop: z(24) }}><Txt s={16} w="700" c="#555" center>Thêm vào bài đăng của bạn</Txt>{[['image-outline','Thư viện ảnh','gallery'],['location-outline','Check in','checkin'],['camera-outline','Camera','camera'],['happy-outline','Cảm xúc','feeling']].map(([icon,label,key]) => <Press key={key} label={label} onPress={() => key === 'camera' ? pickDevice(true) : key === 'gallery' ? pickDevice(false) : setModal(key)} style={st.option}><Icon name={icon} size={26} color={C.green} /><Txt s={15} style={{ marginLeft: z(12) }}>{label}</Txt></Press>)}</View>}
-          <Txt s={11} c={C.grey} center style={{ marginTop: z(22), lineHeight: z(17) }}>Bài viết được lưu trên thiết bị. Lựa chọn người xem được giữ để dùng khi kết nối cộng đồng.</Txt>
         </ScrollView>
         {editing && <View style={st.tools}>{[['location-outline','Vị trí','checkin'],['happy-outline','Cảm xúc','feeling'],['image-outline','Thư viện ảnh','gallery'],['camera-outline','Chụp ảnh','camera']].map(([icon,label,key]) => <Press key={key} label={label} onPress={() => key === 'camera' ? pickDevice(true) : key === 'gallery' ? pickDevice(false) : setModal(key)} style={{ padding: z(12) }}><Icon name={icon} size={26} color={C.greenDeep} /></Press>)}</View>}
       </KeyboardAvoidingView>
@@ -261,7 +277,7 @@ export function CreatePost() {
       <Overlay visible={modal === 'feeling'} onClose={() => setModal(null)}><View style={[st.sheet,{ maxHeight: '85%' }]}><CloseX onPress={() => setModal(null)} style={st.x} /><Txt s={19} w="700" center style={{ marginTop: z(24) }}>Bạn đang cảm thấy thế nào?</Txt><TextInput value={fq} onChangeText={setFq} placeholder="Tìm cảm xúc..." placeholderTextColor="#888" style={st.innerSearch} /><ScrollView keyboardShouldPersistTaps="handled"><View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: z(12) }}>{FEELINGS.map(([emoji,label],i) => normalizeText(label).includes(normalizeText(fq)) && <Press key={i} label={label} onPress={() => { setFeeling(i); setModal(null); }} style={{ width: '50%', flexDirection: 'row', alignItems: 'center', paddingVertical: z(14) }}><Txt s={26}>{emoji}</Txt><Txt s={13} style={{ marginLeft: z(8) }}>{label}</Txt></Press>)}</View></ScrollView></View></Overlay>
       <Overlay visible={modal === 'checkin'} onClose={() => setModal(null)}><View style={st.sheet}><CloseX onPress={() => setModal(null)} style={st.x} /><Txt s={20} w="700" center style={{ marginTop: z(24) }}>Bạn đang ở đâu?</Txt><TextInput value={pq} onChangeText={setPq} maxLength={100} placeholder="Nhập tên địa điểm..." placeholderTextColor="#888" style={st.innerSearch} />{pq.trim() && <Btn title={`Dùng “${pq.trim()}”`} onPress={() => { setPlace(pq.trim()); setModal(null); }} s={13} h={42} style={{ marginTop: z(12) }} />}{PLACES.filter(item => normalizeText(item).includes(normalizeText(pq))).map(item => <Press key={item} label={item} onPress={() => { setPlace(item); setModal(null); }} style={st.friend}><Icon name="location-outline" size={23} color={C.green} /><Txt s={14} style={{ marginLeft: z(10) }}>{item}</Txt></Press>)}</View></Overlay>
       <Overlay visible={modal === 'discard'} onClose={() => setModal(null)}><View style={st.sheet}><Txt s={20} w="700">Bỏ thay đổi đang soạn?</Txt><Txt s={14} style={{ marginTop: z(12) }}>Nội dung chưa lưu sẽ bị mất khi rời màn hình.</Txt><Btn title="Tiếp tục soạn" onPress={() => setModal(null)} style={{ marginTop: z(20) }} /><Btn title="Bỏ thay đổi" bg="#ffeded" color={C.red} onPress={nav.back} style={{ marginTop: z(10) }} /></View></Overlay>
-      <Overlay visible={phase === 'done'} onClose={() => nav.reset('community', { tab: 'mine' })}><View style={st.success}><View style={st.okCircle}><Icon name="checkmark" size={44} color={C.white} /></View><Txt s={19} w="700" center style={{ marginTop: z(20) }}>{original ? 'Đã cập nhật bài viết' : 'Đã lưu bài viết'}</Txt><Txt s={12} c={C.grey} center style={{ marginTop: z(8) }}>Bài viết của bạn đã sẵn sàng trên thiết bị.</Txt><Btn title="Xem bài của tôi" onPress={() => nav.reset('community', { tab: 'mine' })} h={46} s={14} style={{ marginTop: z(24) }} /></View></Overlay>
+      <Overlay visible={phase === 'done'} onClose={() => nav.reset('community', { tab: 'mine' })}><View style={st.success}><View style={st.okCircle}><Icon name="checkmark" size={44} color={C.white} /></View><Txt s={19} w="700" center style={{ marginTop: z(20) }}>{original ? 'Đã cập nhật bài viết' : 'Đã lưu bài viết'}</Txt><Txt s={12} c={C.grey} center style={{ marginTop: z(8) }}>Bài viết đã lưu trên Cộng đồng chung.</Txt><Btn title="Xem bài của tôi" onPress={() => nav.reset('community', { tab: 'mine' })} h={46} s={14} style={{ marginTop: z(24) }} /></View></Overlay>
     </Screen>
   );
 }
