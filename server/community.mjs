@@ -242,5 +242,11 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
     if (method === 'GET' && action === 'postimage') return image(actor,query);
     missing();
   }
-  return { handle, dbPath, close: () => db.close() };
+  function syncProfile(accountId,name,avatar) {
+    transaction(()=>{
+      run('UPDATE posts SET name=?,avatar=? WHERE owner_id=?',name,avatar,accountId);
+      run('UPDATE comments SET name=?,avatar=? WHERE owner_id=?',name,avatar,accountId);
+    });
+  }
+  return { handle, syncProfile, dbPath, close: () => db.close() };
 }

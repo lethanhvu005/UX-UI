@@ -169,7 +169,7 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
   }
   function prune() {
     run('DELETE FROM social_sessions WHERE expires_at<=?', now());
-    run('DELETE FROM social_media WHERE created_at<? AND NOT EXISTS (SELECT 1 FROM social_messages WHERE media_id=social_media.id)', now() - 24 * 60 * 60 * 1000);
+    run("DELETE FROM social_media WHERE created_at<? AND NOT EXISTS (SELECT 1 FROM social_messages WHERE media_id=social_media.id) AND NOT EXISTS (SELECT 1 FROM social_accounts WHERE avatar='avatar_' || substr(social_media.id,7))", now() - 24 * 60 * 60 * 1000);
   }
   // A failed persistent-store cleanup must fail startup and release the handle.
   // Never substitute a fresh in-memory store for an unavailable database.
@@ -357,12 +357,20 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
       return issueSession(account);
     });
   }
+  function publicAvatarImage(query) {
+    const id=query.get('id');
+    if(typeof id!=='string'||!/^avatar_[a-f0-9]{24}$/.test(id))invalid();
+    const row=one("SELECT m.mime_type,m.bytes FROM social_media m JOIN social_accounts a ON a.id=m.owner_id AND a.avatar=? WHERE m.id=? AND m.kind='image'",id,'media_'+id.slice(7));
+    if(!row)fail(404,'MEDIA_NOT_FOUND','Ảnh đại diện không còn khả dụng.');
+    return {mimeType:row.mime_type,data:Buffer.from(row.bytes).toString('base64')};
+  }
   async function handle({ method, pathname, query = new URLSearchParams(), body, authorization, signal } = {}) {
     ensureActive(signal);
     const action = pathname.replace('/api/social/', '');
     if (method === 'POST' && action === 'register') return register(body, signal);
     if (method === 'POST' && action === 'login') return login(body, signal);
     if (method === 'POST' && action === 'recover') return recover(body, signal);
+    if (method === 'GET' && action === 'avatar') return publicAvatarImage(query);
     const actor = authorize(authorization);
     if (method === 'GET' && action === 'me') return { account: ownAccount(actor) };
     if (method === 'POST' && action === 'logout') { run('DELETE FROM social_sessions WHERE token_hash=?', actor.token_hash); return { ok: true }; }
@@ -370,6 +378,7 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     if (method === 'POST' && action === 'profile') {
       if (!object(body)) invalid();
       const name = body.name === undefined ? actor.name : cleanText(body.name, 60), avatar = body.avatar === undefined ? actor.avatar : publicAvatar(body.avatar);
+      if (/^avatar_[a-f0-9]{24}$/.test(avatar) && !one("SELECT 1 FROM social_media WHERE id=? AND owner_id=? AND kind='image'",'media_'+avatar.slice(7),actor.id)) fail(403,'FORBIDDEN','Ảnh đại diện không thuộc tài khoản của bạn.');
       run('UPDATE social_accounts SET name=?,search_name=?,avatar=?,updated_at=? WHERE id=?', name, normalizeName(name), avatar, now(), actor.id);
       return { account: ownAccount(accountRow(actor.id)) };
     }

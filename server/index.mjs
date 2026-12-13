@@ -120,7 +120,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
       req.once('aborted', cancel); res.once('close', cancel);
       let counted = false;
       try {
-        const publicRoute = isPublicSocialRoute(req.method, pathname);
+        const publicRoute = isPublicSocialRoute(req.method, pathname) || (req.method === 'GET' && pathname === '/api/social/avatar');
         // Validate protected requests before accepting their potentially large body.
         const actor = publicRoute ? null : socialService.authorize(req.headers.authorization);
         const at = Date.now();
@@ -138,7 +138,10 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
             ? communityService.handle({ method: req.method, pathname, query: url.searchParams, body, actor })
             : (() => { throw new ApiError(503, 'COMMUNITY_UNAVAILABLE', 'Máy chủ chưa bật cơ sở dữ liệu Cộng đồng.'); })()
           : await socialService.handle({ method: req.method, pathname, query: url.searchParams, body, authorization: req.headers.authorization, signal: abort.signal });
-        if (!abort.signal.aborted) send(res, 200, reply, origin);
+        if (!abort.signal.aborted) {
+          if (action === 'profile' && communityService && reply?.account) communityService.syncProfile(reply.account.id,reply.account.name,reply.account.avatar);
+          send(res,200,reply,origin);
+        }
       } catch (error) {
         const communityRequest = communityActions.has(pathname.slice('/api/social/'.length));
         const issue = error instanceof ApiError ? error : new ApiError(500, communityRequest ? 'COMMUNITY_UNAVAILABLE' : 'SOCIAL_UNAVAILABLE', communityRequest ? 'Chưa xử lý được dữ liệu Cộng đồng. Hãy thử lại.' : 'Chưa lưu hoặc đọc được tin nhắn. Hãy thử lại.');

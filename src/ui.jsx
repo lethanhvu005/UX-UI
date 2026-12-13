@@ -7,6 +7,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { C, z, shadow, useTheme, themeColor } from './theme';
 import { IMG } from './assets';
 import { useNav } from './nav';
+import { socialGatewayUrl } from './services/socialRuntime';
+import { loadSharedAvatar } from './services/sharedAvatar';
 
 export function Txt({ s = 14, w = '400', c = C.black, center, style, children, ...rest }) {
   return <Text {...rest} style={[{ fontSize: z(s), fontWeight: w, color: c }, center && { textAlign: 'center' }, style]}>{children}</Text>;
@@ -23,11 +25,20 @@ export function Press({ style, children, label, onPress, disabled, ...rest }) {
 
 export function Img({ name, source, style, mode = 'cover', onError, ...rest }) {
   const [failed, setFailed] = useState(false);
+  const [sharedUri, setSharedUri] = useState(null);
   useEffect(() => setFailed(false), [name, source]);
+  useEffect(()=>{
+    let live=true;setSharedUri(null);
+    if(typeof name==='string'&&/^avatar_[a-f0-9]{24}$/.test(name)&&!source){
+      try{loadSharedAvatar(name,socialGatewayUrl()).then(uri=>{if(live)setSharedUri(uri);}).catch(()=>{if(live)setFailed(true);});}
+      catch{setFailed(true);}
+    }
+    return()=>{live=false;};
+  },[name,source]);
   const flat = StyleSheet.flatten(style);
   const absoluteFill = flat?.position === 'absolute' && flat.top === 0 && flat.bottom === 0 && flat.left === 0 && flat.right === 0;
   const fill = absoluteFill ? [{ width: '100%', height: '100%' }, style] : style;
-  const resolved = source ?? (typeof name === 'string' && /^(file:|content:|https?:|data:|blob:)/.test(name) ? { uri: name } : typeof name === 'object' ? name : IMG[name]);
+  const resolved = source ?? (typeof name === 'string' && /^avatar_[a-f0-9]{24}$/.test(name) ? (sharedUri ? {uri:sharedUri} : IMG.av_nonla_big) : typeof name === 'string' && /^(file:|content:|https?:|data:|blob:)/.test(name) ? { uri: name } : typeof name === 'object' ? name : IMG[name]);
   return <Image source={failed || !resolved ? IMG.logo : resolved} style={fill} resizeMode={mode} onError={event => { setFailed(true); onError?.(event); }} {...rest} />;
 }
 export function Icon({ name, size = 24, color = C.black, mc }) {

@@ -7,7 +7,7 @@ import { checkIn, claimReward, redeem, saveScan } from './services/progress';
 import { syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, setVerifiedServerPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
 import { signInWithGoogle, signOutGoogle } from './services/googleSignIn';
 import { isSocialOfflineError, normalizeSocialAuth, publicSocialAvatar, SocialClientError } from './services/social';
-import { socialAuthRequest, socialGatewayUrl, socialSessionVault } from './services/socialRuntime';
+import { socialAuthRequest, socialGatewayUrl, socialSessionVault, prepareSocialMedia } from './services/socialRuntime';
 import { useSocialConnection } from './services/useSocialConnection';
 
 const NavContext = createContext(null);
@@ -351,11 +351,19 @@ export function StoreProvider({ children }) {
       if (server?.session) {
         const token = await socialSessionVault.load(server.session);
         if (!token || token.baseUrl !== socialGatewayUrl()) throw new SocialClientError('AUTH_REQUIRED');
-        const publicAvatar = publicSocialAvatar(safe.avatar);
-        const remote = await socialAuthRequest('profile', { name, ...(publicAvatar === safe.avatar ? { avatar: publicAvatar } : {}) }, { baseUrl: token.baseUrl, token: token.token });
-        assertCurrent(); server = { ...server, account: remote.account };
+        let publicAvatar = publicSocialAvatar(safe.avatar);
+        if(typeof safe.avatar==='string' && /^(file:|content:|blob:|data:)/i.test(safe.avatar)) {
+          const prepared=await prepareSocialMedia({kind:'image',uri:safe.avatar});
+          assertCurrent();
+          const uploaded=await socialAuthRequest('media',prepared,{baseUrl:token.baseUrl,token:token.token,timeoutMs:45000});
+          if(!/^media_[a-f0-9]{24}$/.test(uploaded?.media?.id||''))throw new SocialClientError('BAD_RESPONSE');
+          publicAvatar='avatar_'+uploaded.media.id.slice(6);
+          safe.avatar=publicAvatar;
+        }
+        const remote=await socialAuthRequest('profile',{name,avatar:publicAvatar},{baseUrl:token.baseUrl,token:token.token});
+        assertCurrent();server={...server,account:remote.account};
       }
-      await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: { ...account, name, ...(server ? { server } : {}) } }, profiles: { ...env.profiles, [account.id]: profile } }, assertCurrent);
+      await commitAuth({ ...env, accounts: { ...env.accounts, [account.id]: { ...account, name, ...(server ? { server } : {}) } }, profiles: { ...env.profiles, [account.id]: { ...profile, user: { ...profile.user, avatar: safe.avatar } } } }, assertCurrent);
     }
     else await commitAuth({ ...env, guest: profile });
     return { ok: true };
