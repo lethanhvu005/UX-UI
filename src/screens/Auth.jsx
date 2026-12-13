@@ -7,7 +7,6 @@ import { C, z, shadow } from '../theme';
 import { Btn, Icon, Overlay, Press, Txt, Screen, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
 import { passwordError, registrationErrors, validEmail } from '../services/auth';
-import { socialGatewayUrl } from '../services/socialRuntime';
 
 // Keep the original green card / pill tabs while using the shared account server.
 export function Auth({ mode = 'login' }) {
@@ -21,8 +20,6 @@ export function Auth({ mode = 'login' }) {
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [checkingServer, setCheckingServer] = useState(false);
-  const [serverReady, setServerReady] = useState(false);
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
@@ -36,7 +33,7 @@ export function Auth({ mode = 'login' }) {
       ...(!validEmail(email) ? { email: 'Nhập địa chỉ email hợp lệ.' } : {}),
       ...(!pass ? { password: 'Nhập mật khẩu của bạn.' } : {}),
     } : registrationErrors({ name, email, password: pass, confirm });
-    setErrors(next); setMessage(''); setServerReady(false);
+    setErrors(next); setMessage('');
     if (Object.keys(next).length) return;
     submitInFlight.current = true;
     const controller = new AbortController(); passwordRequest.current = controller;
@@ -58,23 +55,6 @@ export function Auth({ mode = 'login' }) {
       else { setRecovery(result.recoveryCode); setMessage(result.notice || ''); }
     } catch (error) { if (mounted.current && !controller.signal.aborted) setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
     finally { submitInFlight.current = false; passwordRequest.current = null; if (mounted.current) setBusy(false); }
-  };
-  const checkAccountServer = async () => {
-    if (busy || checkingServer) return;
-    setCheckingServer(true); setMessage(''); setServerReady(false);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7000);
-    try {
-      const base = socialGatewayUrl();
-      const response = await fetch(`${base}/api/health`, { signal: controller.signal, headers: { Accept: 'application/json' } });
-      const status = await response.json();
-      if (response.ok && status?.ok === true && status?.socialConfigured === true) {
-        setServerReady(true);
-        setMessage('Máy chủ tài khoản đang hoạt động. Bạn có thể đăng ký hoặc đăng nhập.');
-      } else setMessage('Đã kết nối máy chủ nhưng dịch vụ tài khoản chưa sẵn sàng. Hãy khởi động lại GreenSteps API phiên bản mới nhất.');
-    } catch {
-      setMessage('Điện thoại chưa kết nối được máy chủ tài khoản. Hãy chạy npm start trên máy tính và dùng cùng Wi-Fi; nếu dùng tunnel hoặc mạng khác, cấu hình EXPO_PUBLIC_API_URL tới máy chủ HTTPS.');
-    } finally { clearTimeout(timeout); if (mounted.current) setCheckingServer(false); }
   };
   return (
     <LinearGradient colors={[C.green, '#c1fd67']} style={{ flex: 1 }}>
@@ -102,9 +82,8 @@ export function Auth({ mode = 'login' }) {
                   </Press>
                   <Press label="Quên mật khẩu" onPress={() => nav.go('forgotPassword', { email })} disabled={busy} style={{ paddingVertical: z(10) }}><Txt s={12} c={C.greenDark} style={{ textDecorationLine: 'underline' }}>Quên mật khẩu?</Txt></Press>
                 </View>}
-                {!!message && <Notice text={message} success={serverReady} />}
+                {!!message && <Notice text={message} />}
                 <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy} disabled={busy} onPress={submit} />
-                <Press label="Kiểm tra kết nối máy chủ tài khoản" onPress={checkAccountServer} disabled={busy || checkingServer} style={{ marginTop: z(14), alignSelf: 'center', padding: z(8) }}><Txt s={12} w="600" c={C.greenDark}>{checkingServer ? 'Đang kiểm tra máy chủ…' : 'Kiểm tra kết nối máy chủ'}</Txt></Press>
                 <Press label={isLogin ? 'Mở đăng ký' : 'Mở đăng nhập'} onPress={() => nav.replace(isLogin ? 'register' : 'login')} disabled={busy} style={{ marginTop: z(20), alignSelf: 'center', paddingVertical: z(8) }}>
                   <Txt s={12} center>{isLogin ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}<Txt s={12} w="600" c={C.greenDark}>{isLogin ? 'Đăng ký ngay' : 'Đăng nhập ngay'}</Txt></Txt>
                 </Press>
