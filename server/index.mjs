@@ -125,7 +125,8 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
           : await socialService.handle({ method: req.method, pathname, query: url.searchParams, body, authorization: req.headers.authorization, signal: abort.signal });
         if (!abort.signal.aborted) send(res, 200, reply, origin);
       } catch (error) {
-        const issue = error instanceof ApiError ? error : new ApiError(500, 'SOCIAL_UNAVAILABLE', 'Chưa lưu hoặc đọc được tin nhắn. Hãy thử lại.');
+        const communityRequest = communityActions.has(pathname.slice('/api/social/'.length));
+        const issue = error instanceof ApiError ? error : new ApiError(500, communityRequest ? 'COMMUNITY_UNAVAILABLE' : 'SOCIAL_UNAVAILABLE', communityRequest ? 'Chưa xử lý được dữ liệu Cộng đồng. Hãy thử lại.' : 'Chưa lưu hoặc đọc được tin nhắn. Hãy thử lại.');
         if (!req.complete && !res.headersSent) { res.setHeader('Connection', 'close'); res.once('finish', () => req.destroy()); }
         send(res, issue.status, { error: { code: issue.code, message: issue.message, ...(issue.retryAfter ? { retryAfter: issue.retryAfter } : {}) } }, origin);
       } finally {
