@@ -1,6 +1,6 @@
 # GreenSteps 1.5.0 — Phân loại rác và trò chuyện giữa tài khoản
 
-Bản **1.5.0** thêm **Lưu ý phân loại** theo vật liệu và sửa khung chat để ô nhập nằm trên bàn phím. Tài khoản đăng ký dùng chung máy chủ có thể tìm nhau, gửi/nhận tin nhắn văn bản, ảnh và ghi âm, xem trạng thái gửi/đã đọc và tải lịch sử. Tài khoản, phiên và tin nhắn được lưu trong SQLite phía máy chủ; hồ sơ điểm/quét/bài viết vẫn lưu riêng trên thiết bị. Xem [Hướng dẫn tài khoản và tin nhắn](docs/TAI_KHOAN_VA_TIN_NHAN.md).
+Bản **1.5.0** thêm **Lưu ý phân loại** theo vật liệu và sửa khung chat để ô nhập nằm trên bàn phím. Tài khoản đăng ký dùng chung máy chủ có thể tìm nhau, gửi/nhận tin nhắn văn bản, ảnh và ghi âm, xem trạng thái gửi/đã đọc và tải lịch sử. Tài khoản, phiên và tin nhắn được lưu trong SQLite phía máy chủ; hồ sơ điểm/quét vẫn lưu trên thiết bị; bài viết Cộng đồng mới được đồng bộ qua database riêng trên máy chủ. Xem [Hướng dẫn tài khoản và tin nhắn](docs/TAI_KHOAN_VA_TIN_NHAN.md).
 
 Bản **1.4.1** rút gọn màn kết quả còn **Tên vật** và **Loại rác**. Không hiển thị tên nhà cung cấp, model, lý do nhận diện hoặc hướng dẫn dài trong luồng quét; các nhãn/lỗi cố định của RecycleBot cũng dùng cách gọi chung. Giữ nút chọn lại vật liệu và xác nhận lưu; lượt mới không yêu cầu nhập khối lượng, dữ liệu lịch sử cũ được giữ.
 
@@ -125,13 +125,13 @@ Thiết kế tính năng, mô hình dữ liệu, hướng phát triển cộng �
 
 ### Phạm vi bản trải nghiệm
 
-- Tài khoản đăng ký và hội thoại mới được lưu **trên máy chủ chung**. Điểm, lượt quét, bài viết cộng đồng và kế hoạch vẫn lưu **trên từng thiết bị**; chưa có đồng bộ toàn bộ hồ sơ giữa các máy.
+- Tài khoản, tin nhắn và bài viết Cộng đồng mới được lưu **trên máy chủ chung**. Điểm, lượt quét và kế hoạch vẫn lưu **trên từng thiết bị**; chưa đồng bộ toàn bộ hồ sơ giữa các máy. Bài viết cũ của từng máy chưa tự chuyển lên server.
 - Mật khẩu, mã khôi phục và PIN được băm PBKDF2-SHA256 với salt riêng. PIN khóa giao diện, **không mã hóa toàn bộ SQLite** và không thay thế mã hóa dữ liệu thiết bị.
 - Google iOS dùng SDK native và máy chủ xác minh chữ ký/issuer/audience/hạn token. Tài khoản Google được tách theo định danh Google, không tự gộp với tài khoản email trùng địa chỉ. Đăng nhập Google đã xác minh được cấp phiên tin nhắn trên cùng máy chủ; điểm và lịch sử quét vẫn lưu trên thiết bị. Mật khẩu do Google quản lý; PIN cục bộ chưa hỗ trợ với tài khoản Google. Đăng nhập Google trên Android/web chưa được bật. Chưa nghiệm thu một lượt Google thật trên iPhone.
 - Nhận diện ảnh dùng Gemini và cần Internet/gateway đang chạy. Chỉ gửi ảnh khi người dùng nhấn **Quét nhận diện**. Ảnh được thu nhỏ và mã hóa lại trước khi gửi. Kết quả là gợi ý AI cần kiểm tra; ảnh không rõ, nhiều vật hoặc vật liệu ngoài 7 nhóm có thể yêu cầu chọn lại/chọn thủ công. Chỉ cộng điểm sau khi xác nhận lưu. Chưa có file mô hình riêng được tích hợp.
 - Bản đồ lấy tile OSM, địa điểm Overpass (thùng công cộng, tái chế và điểm tập kết), địa chỉ Photon và tuyến ô tô OSRM. Nguồn cộng đồng có thể thiếu điểm hoặc tạm từ chối truy cập; app giữ điểm đã lưu và có tìm Google Maps/thêm điểm riêng. Với dữ liệu OSM, vật liệu tiếp nhận chỉ ghi khi nguồn có tag tương ứng; vật liệu của điểm mẫu được đánh dấu minh họa. Thời gian ô tô là ước tính không gồm giao thông. Đi bộ/xe đạp/xe buýt và tùy chọn tránh đường dùng Google Maps.
 - Tình trạng thùng là ghi nhận riêng có thời gian, chưa phải cảm biến hay báo cáo cộng đồng. Thêm địa điểm không tự đăng lên OpenStreetMap. Chia sẻ địa điểm/điểm dừng không kèm vị trí xuất phát riêng của bạn.
-- Tin nhắn mới gửi đến tài khoản khác qua máy chủ và tự cập nhật khi đang mở app. Chưa có thông báo đẩy khi app đã đóng, cuộc gọi thoại/video trực tiếp hay đồng bộ bài viết cộng đồng. Hội thoại cũ trên thiết bị không tự gửi sang người thật.
+- Tin nhắn giữa tài khoản và bài viết Cộng đồng mới cùng dùng máy chủ. Bài viết, thích và bình luận tự tải lại khi mở màn hình hoặc sau khoảng 12 giây; ảnh bài đăng được tải lên database. Chưa có push khi app đóng, cuộc gọi thoại/video trực tiếp hoặc đồng bộ bài viết cũ từ thiết bị. Chế độ xem **Bạn bè** tạm chỉ hiển thị cho tác giả do chưa có xác thực quan hệ kết bạn.
 - RecycleBot ở chế độ Gemini cần Internet và máy chủ API đang chạy. Câu hỏi/lịch sử Gemini liên quan được gửi tới Google; không gửi cuộc hội thoại sổ tay ngoại tuyến. Chưa có nhận dạng ảnh hoặc giọng nói riêng cho bot. Đọc giọng nói tùy giọng khả dụng của thiết bị.
 - Gateway Node có tài khoản/phiên và kiểm tra người tham gia cho API tin nhắn, CORS và giới hạn lượt gọi. Bản này chưa triển khai dịch vụ Internet công khai. Nếu dùng ngoài LAN, đặt cùng gateway trên HTTPS, cấu hình `EXPO_PUBLIC_API_URL` và lưu trữ bền cho cơ sở dữ liệu. Các API nhận diện/bot giữ cơ chế của bản trước; việc triển khai công khai cần cấu hình vận hành phù hợp.
 - Ba trò chơi chạy trên cùng thiết bị hoặc đấu máy; chưa có multiplayer trực tuyến.
@@ -142,6 +142,7 @@ Thiết kế tính năng, mô hình dữ liệu, hướng phát triển cộng �
 ### Lưu dữ liệu
 
 - Máy chủ: `server/data/social.sqlite` chứa tài khoản, phiên đã băm, hội thoại và tệp chat. Có thể đổi đường dẫn bằng `SOCIAL_DB_PATH`. Giữ thư mục này khi cập nhật mã nguồn; dừng API trước khi sao lưu cả thư mục `server/data`. Đừng chạy mỗi người một cơ sở dữ liệu riêng nếu muốn nhắn tin với nhau.
+- **Database Cộng đồng riêng:** `server/data/community.sqlite` được tự tạo trên máy chủ khi khởi động API. Gồm `posts`, `post_images`, `comments`, `likes`; có thể mở/sửa trong DB Browser for SQLite, bấm **Write Changes** rồi làm mới trang Cộng đồng để app đọc lại. Đổi đường dẫn bằng `COMMUNITY_DB_PATH`. Không đưa dữ liệu này lên GitHub. Xem [Hướng dẫn database và đồng bộ Cộng đồng](docs/COMMUNITY_DATABASE.md).
 - Phiên đăng nhập: SecureStore trên iOS/Android, bộ nhớ của trang web trên trình duyệt. Mật khẩu không được lưu dạng văn bản.
 
 - Android/iOS: SQLite `greenlife.db`, nâng cấp schema đến v3; giữ dữ liệu trạng thái và cam kết trước đó.
