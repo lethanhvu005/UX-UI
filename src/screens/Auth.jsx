@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
 import { LinearGradient } from '../primitives';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,7 +7,6 @@ import { C, z, shadow } from '../theme';
 import { Btn, Icon, Overlay, Press, Txt, Screen, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
 import { passwordError, registrationErrors, validEmail } from '../services/auth';
-import { googleSignInAvailability } from '../services/googleSignIn';
 import { socialGatewayUrl } from '../services/socialRuntime';
 
 // Keep the original green card / pill tabs while using the shared account server.
@@ -22,19 +21,14 @@ export function Auth({ mode = 'login' }) {
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
-  const [googleHelp, setGoogleHelp] = useState(false);
-  const [googleHelpError, setGoogleHelpError] = useState('');
   const [checkingServer, setCheckingServer] = useState(false);
   const [serverReady, setServerReady] = useState(false);
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
-  const googleRequest = useRef(null);
   const passwordRequest = useRef(null);
   const mounted = useRef(true);
-  const googleAvailability = googleSignInAvailability();
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; googleRequest.current?.abort(); passwordRequest.current?.abort(); }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; passwordRequest.current?.abort(); }; }, []);
   const submit = async () => {
     if (busy) return;
     const next = isLogin ? {
@@ -80,29 +74,6 @@ export function Auth({ mode = 'login' }) {
       setMessage('Điện thoại chưa kết nối được máy chủ tài khoản. Hãy chạy npm start trên máy tính và dùng cùng Wi-Fi; nếu dùng tunnel hoặc mạng khác, cấu hình EXPO_PUBLIC_API_URL tới máy chủ HTTPS.');
     } finally { clearTimeout(timeout); if (mounted.current) setCheckingServer(false); }
   };
-  const googleLogin = async () => {
-    if (busy) return;
-    if (!googleAvailability.available) {
-      Keyboard.dismiss(); setMessage(''); setGoogleHelpError(''); setGoogleHelp(true);
-      return;
-    }
-    const controller = new AbortController(); googleRequest.current = controller;
-    setBusy(true); setGoogleBusy(true); setMessage(''); setErrors({});
-    try {
-      const result = await store.loginGoogle({ remember, signal: controller.signal });
-      if (controller.signal.aborted) return;
-      if (!result?.ok) { if (!result?.cancelled) setMessage(result?.message || 'Chưa đăng nhập được với Google.'); return; }
-      nav.reset('home');
-    } catch { if (!controller.signal.aborted) setMessage('Chưa đăng nhập được với Google. Vui lòng thử lại.'); }
-    finally { googleRequest.current = null; if (mounted.current) { setBusy(false); setGoogleBusy(false); } }
-  };
-  const openGoogleGuide = async () => {
-    setGoogleHelpError('');
-    try { await Linking.openURL(Platform.OS === 'android'
-      ? 'https://github.com/lethanhvu005/UX-UI/blob/main/docs/GOOGLE_DANG_NHAP_ANDROID.md'
-      : 'https://github.com/lethanhvu005/UX-UI/blob/main/docs/GOOGLE_DANG_NHAP_IOS.md'); }
-    catch { setGoogleHelpError('Chưa mở được hướng dẫn. Vui lòng thử lại.'); }
-  };
   return (
     <LinearGradient colors={[C.green, '#c1fd67']} style={{ flex: 1 }}>
       <StatusBar style="light" />
@@ -130,14 +101,8 @@ export function Auth({ mode = 'login' }) {
                   <Press label="Quên mật khẩu" onPress={() => nav.go('forgotPassword', { email })} disabled={busy} style={{ paddingVertical: z(10) }}><Txt s={12} c={C.greenDark} style={{ textDecorationLine: 'underline' }}>Quên mật khẩu?</Txt></Press>
                 </View>}
                 {!!message && <Notice text={message} success={serverReady} />}
-                <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy && !googleBusy} disabled={busy} onPress={submit} />
+                <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy} disabled={busy} onPress={submit} />
                 <Press label="Kiểm tra kết nối máy chủ tài khoản" onPress={checkAccountServer} disabled={busy || checkingServer} style={{ marginTop: z(14), alignSelf: 'center', padding: z(8) }}><Txt s={12} w="600" c={C.greenDark}>{checkingServer ? 'Đang kiểm tra máy chủ…' : 'Kiểm tra kết nối máy chủ'}</Txt></Press>
-                {isLogin && <>
-                  <View style={s.orRow}><View style={s.line} /><Txt s={12} c="#889688">Hoặc</Txt><View style={s.line} /></View>
-                  <Press label="Đăng nhập với Google" onPress={googleLogin} disabled={busy} style={[s.google, busy && { opacity: 0.55 }]}>{googleBusy ? <ActivityIndicator size="small" color="#4285F4" /> : <Icon name="logo-google" size={18} color="#4285F4" />}<Txt s={14}>{googleBusy ? 'Đang xác thực…' : 'Đăng nhập với Google'}</Txt></Press>
-                  <Txt s={10} c="#748174" center style={{ marginTop: z(6), lineHeight: z(15) }}>{googleAvailability.message}</Txt>
-                  {googleAvailability.available && <Txt s={10} c="#748174" center style={{ marginTop: z(6) }}>Hồ sơ Google và hồ sơ đăng ký bằng mật khẩu được lưu riêng.</Txt>}
-                </>}
                 <Press label={isLogin ? 'Mở đăng ký' : 'Mở đăng nhập'} onPress={() => nav.replace(isLogin ? 'register' : 'login')} disabled={busy} style={{ marginTop: z(20), alignSelf: 'center', paddingVertical: z(8) }}>
                   <Txt s={12} center>{isLogin ? 'Chưa có tài khoản? ' : 'Đã có tài khoản? '}<Txt s={12} w="600" c={C.greenDark}>{isLogin ? 'Đăng ký ngay' : 'Đăng nhập ngay'}</Txt></Txt>
                 </Press>
@@ -146,20 +111,6 @@ export function Auth({ mode = 'login' }) {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-      <Overlay visible={googleHelp} onClose={() => setGoogleHelp(false)}>
-        <View style={s.googleHelp}>
-          <ScrollView keyboardShouldPersistTaps="handled">
-            <View style={{ alignItems: 'center', marginBottom: z(14) }}><Icon name="logo-google" size={30} color="#4285F4" /></View>
-            <Txt s={21} w="700" center>Đăng nhập Google</Txt>
-            <Txt s={14} center style={{ marginTop: z(14), lineHeight: z(21) }}>{googleAvailability.message}</Txt>
-            {googleAvailability.code === 'EXPO_GO' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Expo Go không hỗ trợ đăng nhập Google native. Hãy cài bản development build của GreenSteps trên Android hoặc iPhone.</Txt>}
-            {googleAvailability.code === 'ANDROID_CONFIG_REQUIRED' && Platform.OS === 'android' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Android cần OAuth Client ID dành cho Android, đúng package và SHA-1 của bản cài. Xem hướng dẫn cấu hình trước khi thử lại.</Txt>}
-            {!!googleHelpError && <Notice text={googleHelpError} />}
-            <Btn title="Xem hướng dẫn cài Google" onPress={openGoogleGuide} s={13} style={{ marginTop: z(20) }} />
-            <Press label="Đóng hướng dẫn Google" onPress={() => setGoogleHelp(false)} style={{ alignSelf: 'center', padding: z(14), marginTop: z(4) }}><Txt s={14} c={C.greenDark}>Đóng</Txt></Press>
-          </ScrollView>
-        </View>
-      </Overlay>
     </LinearGradient>
   );
 }
@@ -272,10 +223,6 @@ const s = StyleSheet.create({
   eye: { padding: z(8), marginRight: z(-6) },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: z(12), minHeight: z(44) },
   primary: { marginTop: z(20), minHeight: z(48), borderRadius: z(12), backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: z(10), paddingHorizontal: z(12) },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: z(10), marginTop: z(20) },
-  line: { flex: 1, height: 1, backgroundColor: '#dbe4db' },
-  google: { marginTop: z(15), height: z(44), borderRadius: z(10), backgroundColor: '#f2f5f2', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(10), borderWidth: 1, borderColor: '#dde5dd' },
-  googleHelp: { width: '100%', maxWidth: z(390), maxHeight: '86%', padding: z(24), borderRadius: z(24), backgroundColor: C.white },
   notice: { marginTop: z(14), borderRadius: z(10), padding: z(12), borderWidth: 1, borderColor: '#f0c5c8', backgroundColor: '#fff2f2' },
   illustration: { alignItems: 'center', marginVertical: z(20) },
   code: { backgroundColor: '#edf7e9', borderWidth: 1, borderStyle: 'dashed', borderColor: '#a0c99a', borderRadius: z(14), paddingVertical: z(22), paddingHorizontal: z(12), marginVertical: z(20) },
