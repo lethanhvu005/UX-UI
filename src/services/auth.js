@@ -72,16 +72,17 @@ export async function createAccount({ name, email, password }) {
   };
   return { account, recoveryCode };
 }
-// Cache a verified server password for the existing device PIN workflow. Never
-// use this helper before successful server authentication, and never merge a
-// Google identity into a password account based on its email address.
+// A server-verified account must not run slow mobile PBKDF2 merely to sign in.
+// Server accounts authenticate with the gateway; the PIN is hashed separately
+// and setting/changing a PIN rechecks the account password on the server.
+// Never merge a Google identity with a password account based on email.
 export const serverAccountId = (baseUrl, remoteId) => `server_${bytesToHex(sha256(utf8ToBytes(`${baseUrl}|${remoteId}`))).slice(0, 40)}`;
 export async function syncServerAccount(remote, password, existing = null, { baseUrl } = {}) {
   if (remote?.provider !== 'local' || !validEmail(remote.email) || typeof remote.id !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(remote.id) || passwordError(password)) throw new Error('Tài khoản máy chủ chưa hợp lệ.');
   if (existing && (!isLocalAccount(existing) || existing.email !== normalizeEmail(remote.email))) throw new Error('Không thể ghép tài khoản này với hồ sơ hiện tại.');
   return {
     ...(existing || {}), id: existing?.id || (baseUrl ? serverAccountId(baseUrl, remote.id) : remote.id), provider: 'local',
-    name: existing?.name || remote.name, email: normalizeEmail(remote.email), password: await hashSecret(password),
+    name: existing?.name || remote.name, email: normalizeEmail(remote.email), password: null,
     recovery: existing?.recovery || null, createdAt: existing?.createdAt || remote.createdAt || new Date().toISOString(), loginHistory: existing?.loginHistory || [],
   };
 }
@@ -111,6 +112,13 @@ export async function setAccountPasscode(account, currentPassword, passcode) {
   if (!account || !await verifyPassword(account, currentPassword)) throw new Error('Mật khẩu tài khoản chưa đúng.');
   if (passcode && !/^\d{6}$/.test(passcode)) throw new Error('Mật mã gồm đúng 6 chữ số.');
   return { ...account, passcode: passcode ? await hashSecret(passcode) : null };
+}
+// Only call after a fresh, successful server password verification matching
+// this specific linked account. Legacy/offline accounts use setAccountPasscode.
+export async function setVerifiedServerPasscode(account, passcode) {
+  if (!isLocalAccount(account) || !account?.server?.account?.id) throw new Error('Tài khoản máy chủ chưa hợp lệ.');
+  if (passcode && !/^\d{6}$/.test(passcode)) throw new Error('Mật mã gồm đúng 6 chữ số.');
+  return { ...account, password: null, passcode: passcode ? await hashSecret(passcode) : null };
 }
 export const verifyPasscode = (account, passcode) => /^\d{6}$/.test(String(passcode)) && verifySecret(account?.passcode, passcode);
 
