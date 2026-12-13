@@ -84,7 +84,7 @@ function clientIdInput(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,100}$/.test(value)) invalid();
   return value;
 }
-function decodeMedia(body) {
+export function decodeMedia(body) {
   if (!object(body) || !['image', 'audio'].includes(body.kind) || typeof body.mimeType !== 'string' || typeof body.data !== 'string') invalid();
   const mime = body.mimeType.toLowerCase().split(';')[0].trim();
   const aliases = { 'audio/m4a': 'audio/mp4', 'audio/x-m4a': 'audio/mp4', 'audio/x-wav': 'audio/wav' };
