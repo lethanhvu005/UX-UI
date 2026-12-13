@@ -43,6 +43,17 @@ test('Verification rejects tampering, foreign audience/issuer/presenter, expired
   ]) await assert.rejects(verify({ idToken: bad }), error => error.code === 'GOOGLE_INVALID_TOKEN');
 });
 
+test('Android Google presenter is accepted only when explicitly allowlisted on the server', async () => {
+  const androidClientId = GOOGLE_CLIENTS.webClientId.split('-')[0] + '-androidtest.apps.googleusercontent.com';
+  const androidToken = token({ azp:androidClientId });
+  await assert.rejects(verify({ idToken:androidToken }), error => error.code==='GOOGLE_INVALID_TOKEN');
+  const allowlisted = createGoogleVerifier({ oauthClient:oauth, androidClientId });
+  assert.equal((await allowlisted({ idToken:androidToken })).user.provider,'google');
+  assert.equal(googleConfigurationReady(GOOGLE_CLIENTS.webClientId,GOOGLE_CLIENTS.iosClientId,androidClientId),true);
+  assert.equal(googleConfigurationReady(GOOGLE_CLIENTS.webClientId,GOOGLE_CLIENTS.iosClientId,'999-foreign.apps.googleusercontent.com'),false);
+  await assert.rejects(createGoogleVerifier({ oauthClient:oauth, androidClientId:'999-foreign.apps.googleusercontent.com' })({ idToken:androidToken }), error=>error.code==='GOOGLE_CONFIG_REQUIRED');
+});
+
 test('Google email proof is required and unsafe profile URLs are discarded', async () => {
   for (const claims of [{ email_verified: false }, { email_verified: 'true' }, { email: 'broken' }]) {
     await assert.rejects(verify({ idToken: token(claims) }), error => error.code === 'GOOGLE_EMAIL_UNVERIFIED');
