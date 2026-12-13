@@ -27,16 +27,18 @@ export function Auth({ mode = 'login' }) {
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
   const passwordRequest = useRef(null);
+  const submitInFlight = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; passwordRequest.current?.abort(); }; }, []);
   const submit = async () => {
-    if (busy) return;
+    if (busy || submitInFlight.current) return;
     const next = isLogin ? {
       ...(!validEmail(email) ? { email: 'Nhập địa chỉ email hợp lệ.' } : {}),
       ...(!pass ? { password: 'Nhập mật khẩu của bạn.' } : {}),
     } : registrationErrors({ name, email, password: pass, confirm });
     setErrors(next); setMessage(''); setServerReady(false);
     if (Object.keys(next).length) return;
+    submitInFlight.current = true;
     const controller = new AbortController(); passwordRequest.current = controller;
     setBusy(true);
     try {
@@ -55,7 +57,7 @@ export function Auth({ mode = 'login' }) {
       if (isLogin) nav.reset('home');
       else { setRecovery(result.recoveryCode); setMessage(result.notice || ''); }
     } catch (error) { if (mounted.current && !controller.signal.aborted) setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
-    finally { passwordRequest.current = null; if (mounted.current) setBusy(false); }
+    finally { submitInFlight.current = false; passwordRequest.current = null; if (mounted.current) setBusy(false); }
   };
   const checkAccountServer = async () => {
     if (busy || checkingServer) return;
@@ -203,7 +205,7 @@ function RecoveryCode({ code, onDone, title = 'Tạo tài khoản thành công',
 }
 function Tab({ title, active, disabled, onPress }) { return <Press label={title} onPress={onPress} disabled={disabled} style={[s.tab, { backgroundColor: active ? C.lime : C.white }]}><Txt s={13} w="600" c={active ? C.white : C.black}>{title}</Txt></Press>; }
 function Notice({ text, success }) { return <View accessibilityRole="alert" style={[s.notice, success && { backgroundColor: '#eaf6e9', borderColor: '#b6dcae' }]}><Txt s={12} c={success ? '#285c2b' : '#ad2831'}>{text}</Txt></View>; }
-function Action({ title, onPress, busy, disabled }) { return <Press label={title} onPress={onPress} disabled={busy || disabled} style={[s.primary, (busy || disabled) && { opacity: 0.6 }]}>{busy ? <><ActivityIndicator color="#fff" size="small" /><Txt s={15} c="#fff">Đang xử lý…</Txt></> : <Txt s={16} w="600" c="#fff">{title}</Txt>}</Press>; }
+function Action({ title, onPress, busy, disabled }) { return <Press label={title} onPress={onPress} disabled={busy || disabled} style={[s.primary, (busy || disabled) && { opacity: 0.6 }]}>{busy ? <><ActivityIndicator color="#fff" size="small" /><Txt s={15} c="#fff">{title === 'Tạo tài khoản' ? 'Đang tạo tài khoản…' : title === 'Đăng nhập' ? 'Đang đăng nhập…' : 'Đang xử lý…'}</Txt></> : <Txt s={16} w="600" c="#fff">{title}</Txt>}</Press>; }
 function Field({ label, value, onChangeText, secure, right, keyboardType, placeholder, error, editable = true, autoCapitalize = 'none', onSubmitEditing }) {
   return <View style={{ marginTop: z(17) }}>
     <Txt s={14} w="500" style={{ marginBottom: z(7) }}>{label}</Txt>
