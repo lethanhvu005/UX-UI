@@ -1,16 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, TextInput, View } from '../primitives';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, TextInput, View } from '../primitives';
 import { LinearGradient } from '../primitives';
 import * as ImagePicker from 'expo-image-picker';
 import { C, z, shadow } from '../theme';
 import { Btn, CloseX, Icon, Img, Overlay, Press, Screen, Scroll, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
-import { FRIENDS } from '../data/content';
-import { DEMO_POSTS } from '../data/demoUsers';
 import { normalizeText } from '../services/recycleKnowledge';
 import { persistMedia } from '../services/media';
+import { CommunityImage } from '../components/CommunityImage';
 
-const SEED = DEMO_POSTS;
 const PRIVACY = [
   ['earth', 'Công khai', 'public', 'Lưu lựa chọn công khai cho bài viết.'],
   ['people', 'Bạn bè', 'friends', 'Lưu lựa chọn chia sẻ với bạn bè.'],
@@ -19,7 +17,6 @@ const PRIVACY = [
 const FEELINGS = [['😊', 'Hạnh phúc'], ['😲', 'Bất ngờ'], ['🤭', 'Vui vẻ'], ['🥰', 'Yêu thương'], ['😋', 'Đáng yêu'], ['😟', 'Lo lắng'], ['😌', 'Chill'], ['😎', 'Ngầu']];
 const PLACES = ['Đà Nẵng', 'Bãi biển Mỹ Khê', 'Cầu Rồng', 'Hải Châu, Đà Nẵng'];
 const uid = prefix => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
-const owner = store => store.user?.id || store.account?.id || 'local';
 const privacyOf = post => typeof post?.privacy === 'number' ? PRIVACY[post.privacy]?.[2] || 'public' : post?.privacy || 'public';
 const privacyInfo = value => PRIVACY.find(item => item[2] === value) || PRIVACY[0];
 const when = post => post.createdAt ? new Date(post.createdAt).toLocaleString('vi-VN') : post.time || 'Vừa xong';
@@ -27,10 +24,16 @@ const when = post => post.createdAt ? new Date(post.createdAt).toLocaleString('v
 export function Community() {
   const nav = useNav();
   const store = useStore();
-  const myId = owner(store);
+  const social = store.social;
+  const myId = social.accountId || '__guest__';
+  const [serverPosts, setServerPosts] = useState([]);
+  const [comments, setComments] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
+  const version = useRef(0);
   const [q, setQ] = useState('');
   const [tab, setTab] = useState(nav.route.params?.tab || 'all');
-  const [sharePost, setSharePost] = useState(null);
   const [commentPost, setCommentPost] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [editingComment, setEditingComment] = useState(null);
@@ -39,37 +42,78 @@ export function Community() {
   const [image, setImage] = useState(null);
   const [notice, setNotice] = useState('');
   const commentBusy = useRef(false);
-  const ownPost = post => (store.posts || []).some(item => item.id === post.id) && (!post.ownerId || post.ownerId === myId);
-  const all = [...(store.posts || []), ...SEED];
+  const ownPost = post => post?.ownerId === myId;
+  const loadPosts = useCallback(async ({ append = false, silent = false } = {}) => {
+    if (social.status !== 'ready') return;
+    const turn = ++version.current;
+    if (!silent) setLoading(true);
+    try {
+      const payload = await social.listPosts({ ...(append && nextCursor ? { before: nextCursor } : {}), limit: 40 });
+      if (turn !== version.current) return;
+      setServerPosts(old => append ? [...old.filter(p => !payload.posts.some(n => n.id === p.id)), ...payload.posts] : payload.posts);
+      setHasMore(!!payload.hasMore); setNextCursor(payload.nextCursor); setNotice('');
+    } catch (error) { if (turn === version.current && !silent) setNotice(error.message || 'Không tải được bài viết chung.'); }
+    finally { if (turn === version.current) setLoading(false); }
+  }, [social.status, social.scopeKey, nextCursor, social.listPosts]);
+  const loadRef = useRef(loadPosts);
+  loadRef.current = loadPosts;
+  useEffect(() => {
+    version.current++; setServerPosts([]); setComments([]); setNextCursor(null);
+    if (social.status !== 'ready') return;
+    void loadRef.current();
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void loadRef.current({ silent: true }); }, 12000);
+    return () => { version.current++; clearInterval(timer); };
+  }, [social.scopeKey, social.status]);
+  const all = serverPosts;
   const posts = all.filter(post => !(store.hiddenPosts || []).includes(post.id))
     .filter(post => tab !== 'saved' || (store.savedPosts || []).includes(post.id))
     .filter(post => tab !== 'mine' || ownPost(post))
     .filter(post => privacyOf(post) !== 'private' || ownPost(post))
-    .filter(post => normalizeText(`${post.text} ${post.name}`).includes(normalizeText(q)));
+    .filter(post => normalizeText((post.text || '') + ' ' + (post.name || '')).includes(normalizeText(q)));
   const toggleSave = id => store.update(s => ({ savedPosts: (s.savedPosts || []).includes(id) ? s.savedPosts.filter(item => item !== id) : [...(s.savedPosts || []), id] }));
-  const saveComment = async () => {
-    const text = commentText.trim();
-    if (!commentPost || !text || commentBusy.current) return;
-    commentBusy.current = true;
-    const data = { id: uid('comment'), ownerId: myId, name: store.user.name, avatar: store.user.avatar || 'av_nonla_big', text, createdAt: new Date().toISOString() };
-    const saved = await store.update(s => ({ postComments: { ...s.postComments, [commentPost.id]: editingComment
-      ? (s.postComments?.[commentPost.id] || []).map(c => c.id === editingComment ? { ...c, text, edited: true } : c)
-      : [...(s.postComments?.[commentPost.id] || []), data] } }));
-    setCommentText(''); setEditingComment(null); commentBusy.current = false;
-    if (saved?.ok === false) setNotice(saved.message || 'Bình luận mới chỉ được giữ trong phiên này.');
+  const loadComments = async postId => {
+    if (social.status !== 'ready') return;
+    try {
+      const response = await social.listComments(postId);
+      setComments(response.comments);
+      setServerPosts(old => old.map(p => p.id === postId ? { ...p, commentCount: response.comments.length } : p));
+    } catch (error) { setNotice(error.message || 'Không tải được bình luận.'); }
   };
-  const deletePost = post => {
-    store.update(s => {
-      const comments = { ...s.postComments }; const likes = { ...s.postLikes };
-      delete comments[post.id]; delete likes[post.id];
-      return { posts: (s.posts || []).filter(item => item.id !== post.id), savedPosts: (s.savedPosts || []).filter(id => id !== post.id), postComments: comments, postLikes: likes };
-    });
-    setConfirmDelete(null); setMenu(null);
+  const saveComment = async () => {
+    const content = commentText.trim();
+    if (!commentPost || !content || commentBusy.current || social.status !== 'ready') return;
+    commentBusy.current = true;
+    try {
+      if (editingComment) await social.editComment(editingComment,content);
+      else await social.createComment(commentPost.id,content);
+      setCommentText(''); setEditingComment(null); await loadComments(commentPost.id);
+    } catch (error) { setNotice(error.message || 'Chưa lưu được bình luận.'); }
+    finally { commentBusy.current = false; }
+  };
+  const deleteComment = async id => {
+    if (!commentPost) return;
+    try {
+      await social.deleteComment(id);
+      if (editingComment === id) { setEditingComment(null); setCommentText(''); }
+      await loadComments(commentPost.id);
+    } catch (error) { setNotice(error.message || 'Không xóa được bình luận.'); }
+  };
+  const toggleLike = async post => {
+    try {
+      const response = await social.setLike(post.id,!post.isLiked);
+      setServerPosts(old => old.map(row => row.id === post.id ? { ...row, likes: response.likes, isLiked: response.liked } : row));
+    } catch (error) { setNotice(error.message || 'Không cập nhật được lượt thích.'); }
+  };
+  const deletePost = async post => {
+    try {
+      await social.deletePost(post.id);
+      setServerPosts(old => old.filter(item => item.id !== post.id));
+      setConfirmDelete(null); setMenu(null);
+    } catch (error) { setNotice(error.message || 'Không thể xóa bài viết.'); }
   };
   const shareOutside = async post => {
-    try { await Share.share({ title: 'GreenSteps', message: `${post.name}\n${post.text}\n\nChia sẻ từ GreenSteps` }); }
+    try { await Share.share({ title:'GreenSteps', message: (post.name || 'GreenSteps') + '\\n' + post.text + '\\n\\nChia sẻ từ GreenSteps' }); }
     catch { setNotice('Chưa mở được bảng chia sẻ trên thiết bị này.'); }
-    setSharePost(null);
   };
   return (
     <Screen bg="#e9f5e6" topBg={C.green} light active="profile">
@@ -91,12 +135,13 @@ export function Community() {
           <Img name={store.user.avatar || 'av_nonla_big'} style={{ width: z(48), height: z(48), borderRadius: z(24) }} />
           <Txt s={14} w="600" style={{ flex: 1, marginLeft: z(12) }}>Hôm nay bạn nghĩ gì?</Txt><Icon name="image-outline" size={24} />
         </Press>
-        {!posts.length && <View style={st.empty}><Icon name={tab === 'saved' ? 'bookmark-outline' : 'leaf-outline'} size={42} color={C.green} /><Txt s={17} w="600" center style={{ marginTop: z(14) }}>{q ? 'Chưa có kết quả phù hợp' : tab === 'saved' ? 'Chưa có bài viết đã lưu' : 'Chưa có bài viết'}</Txt><Txt s={13} center c={C.grey} style={{ marginTop: z(8) }}>{q ? 'Thử tên hoặc từ khóa ngắn hơn.' : 'Chia sẻ một hành động xanh của bạn hôm nay.'}</Txt></View>}
+        {social.status !== 'ready' && <View style={st.empty}><Txt s={14} center>Đăng nhập và kết nối máy chủ chung để xem bài viết.</Txt></View>}
+        {social.status === 'ready' && loading && !serverPosts.length && <View style={st.empty}><Txt s={13} center>Đang tải bài viết…</Txt></View>}
+        {social.status === 'ready' && !loading && !posts.length && <View style={st.empty}><Icon name={tab === 'saved' ? 'bookmark-outline' : 'leaf-outline'} size={42} color={C.green} /><Txt s={17} w="600" center style={{ marginTop: z(14) }}>{q ? 'Chưa có kết quả phù hợp' : tab === 'saved' ? 'Chưa có bài viết đã lưu' : 'Chưa có bài viết'}</Txt><Txt s={13} center c={C.grey} style={{ marginTop: z(8) }}>{q ? 'Thử tên hoặc từ khóa ngắn hơn.' : 'Chia sẻ một hành động xanh của bạn hôm nay.'}</Txt></View>}
         {posts.map(post => {
-          const isLiked = store.postLikes?.[post.id] ?? false;
+          const isLiked = !!post.isLiked;
           const isSaved = (store.savedPosts || []).includes(post.id);
           const isMine = ownPost(post);
-          const comments = store.postComments?.[post.id] || [];
           const pInfo = privacyInfo(privacyOf(post));
           return <View key={post.id} style={st.post}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -107,32 +152,32 @@ export function Community() {
             {post.feeling ? <Txt s={12} c="#666" style={{ marginTop: z(8) }}>{post.feeling}</Txt> : null}
             <Txt s={14} style={{ marginTop: z(12), lineHeight: z(21) }}>{post.text}</Txt>
             {(post.images || []).length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: z(6), marginTop: z(14) }}>
-              {post.images.slice(0,4).map((uri,i) => <Press key={`${uri}-${i}`} label={`Xem ảnh ${i+1}`} onPress={() => setImage({ images: post.images, index: i })} style={{ width: post.images.length === 1 ? '100%' : '48.8%', height: post.images.length === 1 ? z(230) : z(145) }}><Img name={uri} style={{ width: '100%', height: '100%', borderRadius: z(10) }} />{i === 3 && post.images.length > 4 && <View style={st.more}><Txt s={24} w="700" c={C.white}>+{post.images.length-4}</Txt></View>}</Press>)}
+              {post.images.slice(0,4).map((uri,i) => <Press key={`${uri}-${i}`} label={`Xem ảnh ${i+1}`} onPress={() => setImage({ images: post.images, index: i })} style={{ width: post.images.length === 1 ? '100%' : '48.8%', height: post.images.length === 1 ? z(230) : z(145) }}><CommunityImage social={social} imageId={uri} style={{ width: '100%', height: '100%', borderRadius: z(10) }} />{i === 3 && post.images.length > 4 && <View style={st.more}><Txt s={24} w="700" c={C.white}>+{post.images.length-4}</Txt></View>}</Press>)}
             </View>}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: z(8), marginTop: z(17) }}>
-              <Press label={isLiked ? 'Bỏ thích' : 'Thích'} onPress={() => store.update(s => ({ postLikes: { ...s.postLikes, [post.id]: !isLiked } }))} style={st.action}><Icon name={isLiked ? 'heart' : 'heart-outline'} size={23} color={isLiked ? C.red : '#777'} /><Txt s={12}>{(post.likes || 0)+(isLiked ? 1 : 0)}</Txt></Press>
-              <Press label="Bình luận" onPress={() => { setCommentPost(post); setEditingComment(null); setCommentText(''); }} style={st.action}><Icon name="chatbubble-ellipses-outline" size={21} /><Txt s={12}>{comments.length} Bình luận</Txt></Press>
-              {privacyOf(post) !== 'private' && <Press label="Chia sẻ bài viết" onPress={() => setSharePost(post)} style={st.action}><Icon name="paper-plane-outline" size={21} /></Press>}
+              <Press label={isLiked ? 'Bỏ thích' : 'Thích'} onPress={() => toggleLike(post)} style={st.action}><Icon name={isLiked ? 'heart' : 'heart-outline'} size={23} color={isLiked ? C.red : '#777'} /><Txt s={12}>{post.likes || 0}</Txt></Press>
+              <Press label="Bình luận" onPress={() => { setCommentPost(post); setEditingComment(null); setCommentText(''); setComments([]); void loadComments(post.id); }} style={st.action}><Icon name="chatbubble-ellipses-outline" size={21} /><Txt s={12}>{post.commentCount || 0} Bình luận</Txt></Press>
+              {privacyOf(post) !== 'private' && <Press label="Chia sẻ bài viết" onPress={() => shareOutside(post)} style={st.action}><Icon name="paper-plane-outline" size={21} /></Press>}
               <Press label={isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết'} onPress={() => toggleSave(post.id)} style={{ padding: z(5) }}><Icon name={isSaved ? 'bookmark' : 'bookmark-outline'} size={22} color={isSaved ? C.green : C.black} /></Press>
             </View>
           </View>;
         })}
+        {social.status === 'ready' && hasMore && <Btn title="Tải thêm bài viết" onPress={() => loadPosts({append:true})} style={{ margin: z(18) }} />}
       </Scroll>
       <Overlay visible={!!menu} onClose={() => setMenu(null)}><View style={st.sheet}><CloseX onPress={() => setMenu(null)} style={st.x} /><Txt s={20} w="700" style={{ marginBottom: z(18) }}>Tùy chọn bài viết</Txt>
         <Btn title={(store.savedPosts || []).includes(menu?.id) ? 'Bỏ lưu bài viết' : 'Lưu bài viết'} onPress={() => { toggleSave(menu.id); setMenu(null); }} />
-        {menu && ownPost(menu) ? <><Btn title="Chỉnh sửa bài viết" onPress={() => { const id = menu.id; setMenu(null); nav.go('createPost', { id }); }} bg="#e8f5e9" color={C.greenDeep} style={{ marginTop: z(10) }} /><Btn title="Xóa bài viết" onPress={() => { setConfirmDelete(menu); setMenu(null); }} bg="#ffeded" color={C.red} style={{ marginTop: z(10) }} /></> : <Btn title="Ẩn bài viết này" onPress={() => { store.update(s => ({ hiddenPosts: [...new Set([...(s.hiddenPosts || []), menu.id])] })); setMenu(null); }} bg="#e8f5e9" color={C.greenDeep} style={{ marginTop: z(10) }} />}
+        {menu && ownPost(menu) ? <><Btn title="Chỉnh sửa bài viết" onPress={() => { const post = menu; setMenu(null); nav.go('createPost', { post }); }} bg="#e8f5e9" color={C.greenDeep} style={{ marginTop: z(10) }} /><Btn title="Xóa bài viết" onPress={() => { setConfirmDelete(menu); setMenu(null); }} bg="#ffeded" color={C.red} style={{ marginTop: z(10) }} /></> : <Btn title="Ẩn bài viết này" onPress={() => { store.update(s => ({ hiddenPosts: [...new Set([...(s.hiddenPosts || []), menu.id])] })); setMenu(null); }} bg="#e8f5e9" color={C.greenDeep} style={{ marginTop: z(10) }} />}
       </View></Overlay>
-      <Overlay visible={!!confirmDelete} onClose={() => setConfirmDelete(null)}><View style={st.sheet}><Txt s={20} w="700">Xóa bài viết?</Txt><Txt s={14} style={{ marginTop: z(12) }}>Bài viết và bình luận của bài này sẽ bị xóa khỏi thiết bị.</Txt><Btn title="Xóa" onPress={() => deletePost(confirmDelete)} bg={C.red} style={{ marginTop: z(20) }} /><Btn title="Giữ lại" onPress={() => setConfirmDelete(null)} bg="#edf8e8" color={C.greenDeep} style={{ marginTop: z(10) }} /></View></Overlay>
-      <Overlay visible={!!sharePost} onClose={() => setSharePost(null)}><View style={[st.sheet,{ maxHeight: '85%' }]}><CloseX onPress={() => setSharePost(null)} style={st.x} /><Txt s={24} w="700" center>Gửi đến</Txt><Txt s={11} c={C.grey} center style={{ marginTop: z(7) }}>Lưu bài chia sẻ vào hội thoại trên thiết bị</Txt><ScrollView style={{ marginTop: z(12) }}>{FRIENDS.map((friend,i) => <Press key={friend.id || friend.avatar || i} label={`Gửi cho ${friend.name}`} onPress={() => { const post = sharePost; setSharePost(null); nav.go('chat', { shareId: uid('share'), recipientId: friend.id || friend.avatar, name: friend.name, avatar: friend.avatar, sharedPost: post }); }} style={st.friend}><Img name={friend.avatar} style={{ width: z(48), height: z(48), borderRadius: z(24) }} /><Txt s={14} style={{ flex: 1, marginLeft: z(12) }}>{friend.name}</Txt><Icon name="paper-plane-outline" size={20} color={C.green} /></Press>)}</ScrollView>{sharePost && privacyOf(sharePost) === 'public' && <Btn title="Chia sẻ qua ứng dụng khác" onPress={() => shareOutside(sharePost)} style={{ marginTop: z(16) }} h={44} s={13} />}</View></Overlay>
+      <Overlay visible={!!confirmDelete} onClose={() => setConfirmDelete(null)}><View style={st.sheet}><Txt s={20} w="700">Xóa bài viết?</Txt><Txt s={14} style={{ marginTop: z(12) }}>Bài viết và bình luận sẽ bị xóa khỏi Cộng đồng chung.</Txt><Btn title="Xóa" onPress={() => deletePost(confirmDelete)} bg={C.red} style={{ marginTop: z(20) }} /><Btn title="Giữ lại" onPress={() => setConfirmDelete(null)} bg="#edf8e8" color={C.greenDeep} style={{ marginTop: z(10) }} /></View></Overlay>
       <Overlay visible={!!commentPost} onClose={() => setCommentPost(null)}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ width: '100%', maxHeight: '90%' }}><View style={[st.sheet,{ width: '100%', maxHeight: '100%' }]}><CloseX onPress={() => setCommentPost(null)} style={st.x} /><Txt s={20} w="700" center>Bình luận</Txt>
         <ScrollView style={{ maxHeight: z(300), marginTop: z(18) }} keyboardShouldPersistTaps="handled">
-          {!(store.postComments?.[commentPost?.id] || []).length && <Txt s={13} c={C.grey} center style={{ paddingVertical: z(25) }}>Hãy là người đầu tiên bình luận 🌱</Txt>}
-          {(store.postComments?.[commentPost?.id] || []).map((comment,i) => <View key={comment.id || i} style={st.comment}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt s={12} w="700" style={{ flex: 1 }}>{comment.ownerId === myId ? store.user.name : comment.name}</Txt>{comment.ownerId === myId && <><Press label="Sửa bình luận" onPress={() => { setEditingComment(comment.id); setCommentText(comment.text); }} style={{ padding: z(5) }}><Icon name="create-outline" size={17} color={C.green} /></Press><Press label="Xóa bình luận" onPress={() => { store.update(s => ({ postComments: { ...s.postComments, [commentPost.id]: (s.postComments?.[commentPost.id] || []).filter(c => c.id !== comment.id) } })); if (editingComment === comment.id) { setEditingComment(null); setCommentText(''); } }} style={{ padding: z(5) }}><Icon name="trash-outline" size={16} color={C.red} /></Press></>}</View><Txt s={13} style={{ marginTop: z(4), lineHeight: z(20) }}>{comment.text}</Txt>{comment.sample && <Txt s={10} c={C.grey} style={{ marginTop: z(3) }}>Bình luận minh họa</Txt>}{comment.edited && <Txt s={10} c={C.grey}>Đã chỉnh sửa</Txt>}</View>)}
+          {!comments.length && <Txt s={13} c={C.grey} center style={{ paddingVertical: z(25) }}>Hãy là người đầu tiên bình luận 🌱</Txt>}
+          {comments.map((comment,i) => <View key={comment.id || i} style={st.comment}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt s={12} w="700" style={{ flex: 1 }}>{comment.name}</Txt>{comment.ownerId === myId && <><Press label="Sửa bình luận" onPress={() => { setEditingComment(comment.id); setCommentText(comment.text); }} style={{ padding: z(5) }}><Icon name="create-outline" size={17} color={C.green} /></Press><Press label="Xóa bình luận" onPress={() => deleteComment(comment.id)} style={{ padding: z(5) }}><Icon name="trash-outline" size={16} color={C.red} /></Press></>}</View><Txt s={13} style={{ marginTop: z(4), lineHeight: z(20) }}>{comment.text}</Txt>{comment.sample && <Txt s={10} c={C.grey} style={{ marginTop: z(3) }}>Bình luận minh họa</Txt>}{comment.editedAt && <Txt s={10} c={C.grey}>Đã chỉnh sửa</Txt>}</View>)}
         </ScrollView>
         {editingComment && <Press label="Hủy sửa bình luận" onPress={() => { setEditingComment(null); setCommentText(''); }} style={{ paddingVertical: z(8) }}><Txt s={12} c={C.green}>Đang sửa bình luận · Hủy</Txt></Press>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8), marginTop: z(12) }}><TextInput value={commentText} onChangeText={setCommentText} onSubmitEditing={saveComment} maxLength={1000} placeholder="Viết bình luận..." accessibilityLabel="Bình luận của bạn" placeholderTextColor="#888" style={st.commentInput} /><Press label={editingComment ? 'Lưu bình luận' : 'Gửi bình luận'} disabled={!commentText.trim()} onPress={saveComment} style={[st.send, !commentText.trim() && { opacity: 0.4 }]}><Icon name="send" size={18} color={C.white} /></Press></View>
       </View></KeyboardAvoidingView></Overlay>
-      <Overlay visible={!!image} onClose={() => setImage(null)} dim="rgba(0,0,0,0.9)"><View style={{ width: '100%', height: '80%' }}>{image && <><Img name={image.images[image.index]} mode="contain" style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Press label="Ảnh trước" disabled={image.index === 0} onPress={() => setImage(current => ({ ...current, index: Math.max(0,current.index-1) }))} style={{ padding: z(14), opacity: image.index === 0 ? 0.3 : 1 }}><Icon name="chevron-back" size={26} color={C.white} /></Press><Txt s={13} c={C.white}>{image.index+1}/{image.images.length}</Txt><Press label="Ảnh tiếp theo" disabled={image.index === image.images.length-1} onPress={() => setImage(current => ({ ...current, index: Math.min(current.images.length-1,current.index+1) }))} style={{ padding: z(14), opacity: image.index === image.images.length-1 ? 0.3 : 1 }}><Icon name="chevron-forward" size={26} color={C.white} /></Press></View></>}<CloseX onPress={() => setImage(null)} style={{ position: 'absolute', top: 0, right: 0 }} /></View></Overlay>
+      <Overlay visible={!!image} onClose={() => setImage(null)} dim="rgba(0,0,0,0.9)"><View style={{ width: '100%', height: '80%' }}>{image && <><CommunityImage social={social} imageId={image.images[image.index]} mode="contain" style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Press label="Ảnh trước" disabled={image.index === 0} onPress={() => setImage(current => ({ ...current, index: Math.max(0,current.index-1) }))} style={{ padding: z(14), opacity: image.index === 0 ? 0.3 : 1 }}><Icon name="chevron-back" size={26} color={C.white} /></Press><Txt s={13} c={C.white}>{image.index+1}/{image.images.length}</Txt><Press label="Ảnh tiếp theo" disabled={image.index === image.images.length-1} onPress={() => setImage(current => ({ ...current, index: Math.min(current.images.length-1,current.index+1) }))} style={{ padding: z(14), opacity: image.index === image.images.length-1 ? 0.3 : 1 }}><Icon name="chevron-forward" size={26} color={C.white} /></Press></View></>}<CloseX onPress={() => setImage(null)} style={{ position: 'absolute', top: 0, right: 0 }} /></View></Overlay>
     </Screen>
   );
 }
