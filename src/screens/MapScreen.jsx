@@ -15,7 +15,7 @@ import { fetchCollectionPoints } from '../services/collectionPoints';
 import { discoverRecycling, getDiscoveryStatus, durationLabel, fetchTransportRoute, routeDistanceLabel, searchMapAddress } from '../services/mapNetwork';
 import { distanceLabel, distanceMeters, mapsDirectionsUrl, mapsSearchUrl, PLACE_CATEGORIES, SAMPLE_PLACES, TRAVEL_MODES, validCoordinates, validatePlace } from '../services/places';
 
-const sourceLabel = place => place.source === 'osm' ? 'OpenStreetMap' : place.sample ? 'Mẫu minh họa · chưa xác minh' : 'Địa điểm của bạn';
+const sourceLabel = place => place.sample ? 'Mẫu minh họa · chưa xác minh' : place.source === 'osm' ? 'OpenStreetMap' : place.source === 'server' ? (place.verified ? 'Dữ liệu máy chủ · đã xác minh' : 'Dữ liệu máy chủ · chưa xác minh') : 'Địa điểm của bạn';
 const unique = values => [...new Map(values.filter(Boolean).map(value=>[value.id,value])).values()];
 export function MapScreen() {
   const nav=useNav(), store=useStore(), preferences=store.mapPreferences??{};
