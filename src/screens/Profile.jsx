@@ -290,6 +290,7 @@ export function CommunityNotifications() {
     <Screen bg={C.white} topBg={C.green} light active="profile">
       <GreenHeader title="Thông báo" align="left" right={<Press label="Thông báo hệ thống" onPress={() => nav.go('notifications')} style={{ padding: z(6) }}><Icon name="ellipsis-vertical" size={22} color={C.white} /></Press>} style={{ paddingBottom: z(20) }} />
       <Scroll contentStyle={{ paddingHorizontal: z(34) }}>
+        <Txt s={11} c="#7a8c7a" style={{ marginTop: z(12) }}>Thông báo mẫu</Txt>
         {rows.map(({ id, userId, section: sec, text, thumb, follow }) => {
           const person = DEMO_USER_BY_ID[userId];
           const head = sec !== last; last = sec;
@@ -338,6 +339,7 @@ function LocalMessages() {
     <View style={st.meta}><Icon name="search-outline" size={20} color={C.green} /><TextInput accessibilityLabel="Tìm bạn bè" value={q} onChangeText={setQ} placeholder="Tìm tên bạn bè…" placeholderTextColor="#879787" style={{ flex: 1, fontSize: z(14), color: C.black }} />{!!q && <Press label="Xóa tìm kiếm" onPress={() => setQ('')}><Icon name="close-circle" size={20} color="#7c8d7d" /></Press>}</View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(22), paddingHorizontal: z(26), paddingTop: z(24) }}>
       <Press label="Cập nhật ghi chú của bạn" onPress={() => { setNoteDraft(store.moodNote ?? ''); setEditNote(true); }} style={{ alignItems: 'center', width: z(85) }}><View style={st.note}><Txt s={11} center numberOfLines={2}>{store.moodNote || 'Chia sẻ tâm trạng'}</Txt></View><Img name={store.user.avatar || 'av_nonla'} style={{ width: z(76), height: z(76), borderRadius: z(38), marginTop: z(-7) }} /><Txt s={11} c="#7e8d7e" style={{ marginTop: z(4) }}>Ghi chú của bạn</Txt></Press>
+      <Txt s={11} c="#788878" style={{ marginHorizontal: z(26), marginTop: z(8) }}>Hội thoại mẫu · chỉ lưu trên thiết bị</Txt>
       {FRIENDS.slice(0, 3).map(f => <Press key={f.id || f.avatar} label={f.name} onPress={() => openChat(f)} style={{ alignItems: 'center', width: z(80), paddingTop: z(28) }}><Img name={f.avatar} style={{ width: z(76), height: z(76), borderRadius: z(38) }} /><Txt s={13} style={{ marginTop: z(4) }}>{f.name}</Txt></Press>)}
     </ScrollView>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: z(26), marginTop: z(24), marginBottom: z(10) }}><Txt s={14} w="700">Tin nhắn</Txt><Press label="Trò chơi" onPress={() => nav.go('games')}><Txt s={14} w="700" c={C.green}>Trò chơi</Txt></Press></View>
