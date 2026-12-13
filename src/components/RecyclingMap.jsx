@@ -33,8 +33,6 @@ export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, onCame
   const [camera,setCamera] = useState(()=>normalizeMapCamera(viewport));
   const [tileFrame,setTileFrame] = useState(null);
   const [tileStats,setTileStats] = useState({pending:0,failed:0});
-  const [loadHint,setLoadHint] = useState(false);
-  const [slowTiles,setSlowTiles] = useState(false);
   const [retry,setRetry] = useState(0);
   const [expandedIds,setExpandedIds] = useState(null);
   const pickerChange=useRef(onClusterPickerChange);
@@ -89,12 +87,6 @@ export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, onCame
     if(!sameCamera(cameraRef.current,next)){cameraRef.current=next;setCamera(next);queueTiles();}
   },[viewport.latitude,viewport.longitude,viewport.zoom]);
   useEffect(()=>{mounted.current=true;if(hasLayout.current)queueTiles(0);return()=>{mounted.current=false;clearTimeout(settleTimer.current);clearTimeout(holdTimer.current);};},[]);
-  useEffect(()=>{
-    setLoadHint(false);setSlowTiles(false);
-    if(!tileStats.pending)return;
-    const hint=setTimeout(()=>setLoadHint(true),700),slow=setTimeout(()=>setSlowTiles(true),8000);
-    return()=>{clearTimeout(hint);clearTimeout(slow);};
-  },[tileStats.pending]);
   const rebaseTouches=event=>{
     const active=gesture.current;if(!active)return;
     const points=eventPoints(event,active.bounds),dimensions=sizeRef.current;
@@ -207,7 +199,7 @@ export function RecyclingMap({ viewport = DEFAULT_VIEW, onViewportChange, onCame
     {pickMode&&<View pointerEvents="none" style={styles.crosshair}><Icon name="add-circle-outline" size={38} color="#d93232"/></View>}
     <View pointerEvents="none" style={styles.scale}><Txt s={9} c="#304c36">Z{camera.zoom} · {camera.latitude.toFixed(4)}, {camera.longitude.toFixed(4)}</Txt></View>
     <Press label="Bản quyền OpenStreetMap" onPress={()=>Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})} style={styles.attribution}><Txt s={9} c="#274b30">© OpenStreetMap contributors</Txt></Press>
-    {(tileStats.failed>0||loadHint)&&<View pointerEvents="box-none" style={styles.network}><View pointerEvents="none" style={{flex:1,paddingVertical:6}}><Txt s={10} c="#704b20" numberOfLines={2}>{tileStats.failed?'Nền chưa tải đủ. Bạn vẫn có thể kéo/chọn điểm.':slowTiles?'Nền đang tải chậm. Bạn vẫn có thể kéo/chọn điểm.':'Đang tải nền bản đồ…'}</Txt></View>{(tileStats.failed>0||slowTiles)&&<Press label="Tải lại nền bản đồ" onPress={retryTiles} style={{padding:7}}><Txt s={10} w="700" c="#2e7d32">Thử lại</Txt></Press>}</View>}
+    {tileStats.failed>0&&<Press label="Tải lại nền bản đồ" onPress={retryTiles} style={styles.network}><Icon name="refresh-outline" size={19} color={C.greenDeep}/></Press>}
     {pickerVisible&&<View style={[styles.clusterPicker,{maxHeight:clusterPickerHeight,backgroundColor:dark?'#1d3024':'#fff'}]}>
       <View style={styles.clusterPickerHeader}><Txt s={12} w="700" style={{flex:1}}>Chọn địa điểm trong cụm</Txt><Press label="Đóng danh sách cụm" onPress={()=>setExpandedIds(null)} style={{padding:6}}><Icon name="close" size={19}/></Press></View>
       <ScrollView style={{maxHeight:Math.max(0,clusterPickerHeight-60)}} nestedScrollEnabled keyboardShouldPersistTaps="handled">{expandedPlaces.map(place=><Press key={place.id} label={`Chọn địa điểm ${place.name}`} onPress={()=>selectPlace(place)} style={styles.clusterPickerRow}><BinIcon place={place} size={30} observation={observations[place.id]}/><View style={{flex:1}}><Txt s={12} w="600" numberOfLines={2}>{place.name}</Txt><Txt s={10} c="#647d6b" numberOfLines={1}>{getBinVisual(place).label}</Txt></View><Icon name="chevron-forward" size={16} color="#4b6d52"/></Press>)}</ScrollView>
@@ -233,5 +225,5 @@ const styles=StyleSheet.create({
   attribution:{position:'absolute',right:0,bottom:0,backgroundColor:'rgba(255,255,255,0.94)',paddingHorizontal:6,paddingVertical:4},
   scale:{position:'absolute',left:0,bottom:0,backgroundColor:'rgba(255,255,255,0.94)',paddingHorizontal:5,paddingVertical:4},
   crosshair:{position:'absolute',left:'50%',top:'50%',marginLeft:-19,marginTop:-19},
-  network:{position:'absolute',left:12,right:62,top:12,backgroundColor:'#fff5dd',borderRadius:8,paddingLeft:8,flexDirection:'row',alignItems:'center'},
+  network:{position:'absolute',right:66,top:12,backgroundColor:'#ffffff',borderRadius:18,width:36,height:36,alignItems:'center',justifyContent:'center'},
 });
