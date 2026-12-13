@@ -145,7 +145,7 @@ export function NewsDetail() {
           </View>
         </View>
         <View style={{ paddingHorizontal: z(20), marginTop: z(4) }}>
-          <View style={{ padding: z(10), backgroundColor: '#e5efdc', borderRadius: z(10), marginBottom: z(16) }}><Txt s={11} c="#6b7b5e">Bài viết mẫu từ thiết kế Figma{saved ? ' · Đã lưu để đọc sau' : ''}</Txt></View>
+          <Txt s={11} c="#6b7b5e" style={{ marginBottom: z(12) }}>Bài viết mẫu</Txt>
           {shareError ? <Txt s={12} c="#aa3928" accessibilityRole="alert" style={{ marginBottom: z(10) }}>{shareError}</Txt> : null}
           <Txt s={16} style={{ lineHeight: z(23) }}>
             {n.lead[0] ? <Txt s={16} w="700">{n.lead[0]}</Txt> : null}{n.lead[1]}
