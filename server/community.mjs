@@ -47,12 +47,16 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
       'CREATE TABLE IF NOT EXISTS posts (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, owner_id TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, client_id TEXT NOT NULL, text TEXT NOT NULL, privacy TEXT NOT NULL CHECK(privacy IN (\'public\',\'friends\',\'private\')), feeling TEXT NOT NULL DEFAULT \'\', feeling_index INTEGER, place TEXT NOT NULL DEFAULT \'\', created_at INTEGER NOT NULL, edited_at INTEGER, UNIQUE(owner_id,client_id));',
       'CREATE INDEX IF NOT EXISTS posts_recent ON posts(seq DESC);',
       'CREATE INDEX IF NOT EXISTS posts_owner ON posts(owner_id,seq DESC);',
-      'CREATE TABLE IF NOT EXISTS post_images (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, client_id TEXT NOT NULL, post_id TEXT REFERENCES posts(id) ON DELETE CASCADE, mime_type TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, digest TEXT NOT NULL, created_at INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0, UNIQUE(owner_id,client_id));',
+      'CREATE TABLE IF NOT EXISTS post_images (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, client_id TEXT NOT NULL, post_id TEXT REFERENCES posts(id) ON DELETE CASCADE, mime_type TEXT NOT NULL, size INTEGER NOT NULL, bytes BLOB NOT NULL, digest TEXT NOT NULL, created_at INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0, modified_at INTEGER, UNIQUE(owner_id,client_id));',
       'CREATE INDEX IF NOT EXISTS post_images_post ON post_images(post_id,position);',
       'CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, owner_id TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, edited_at INTEGER);',
       'CREATE INDEX IF NOT EXISTS comments_post ON comments(post_id,created_at,id);',
       'CREATE TABLE IF NOT EXISTS likes (post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, account_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,account_id));',
     ].join('\n'));
+    // Existing installations may already have a database from an earlier version.
+    const columns = db.prepare('PRAGMA table_info(post_images)').all().map(column => column.name);
+    if (!columns.includes('modified_at')) db.exec('ALTER TABLE post_images ADD COLUMN modified_at INTEGER;');
+    db.exec("CREATE TRIGGER IF NOT EXISTS community_image_touch AFTER UPDATE OF bytes,mime_type ON post_images BEGIN UPDATE post_images SET modified_at=CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) WHERE id=NEW.id; END;");
   } catch (error) { db.close(); throw error; }
   const one = (sql, ...values) => db.prepare(sql).get(...values);
   const all = (sql, ...values) => db.prepare(sql).all(...values);
@@ -77,6 +81,9 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
     text: row.text, privacy: row.privacy, feeling: row.feeling, feelingIndex: row.feeling_index,
     place: row.place, createdAt: date(row.created_at), editedAt: row.edited_at == null ? null : date(row.edited_at),
     images: all('SELECT id FROM post_images WHERE post_id=? ORDER BY position,id', row.id).map(image => image.id),
+    // Exposing a revision lets clients invalidate their image cache when the
+    // binary is edited directly in DB Browser, without re-downloading each poll.
+    imageVersions: Object.fromEntries(all('SELECT id,COALESCE(modified_at,created_at) AS version FROM post_images WHERE post_id=?',row.id).map(image => [image.id,image.version])),
     likes: one('SELECT COUNT(*) AS n FROM likes WHERE post_id=?', row.id).n,
     isLiked: !!one('SELECT 1 FROM likes WHERE post_id=? AND account_id=?', row.id, actor.id),
     commentCount: one('SELECT COUNT(*) AS n FROM comments WHERE post_id=?', row.id).n,
