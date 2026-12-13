@@ -29,15 +29,15 @@ function sampleBin(id, area, title, locality, latitude, longitude, kind, materia
   return Object.freeze({
     id: `demo-bin-${id}`, source: 'demo', sample: true, demoArea: area,
     name: `${namePrefixes[kind]} ${title}`,
-    addr: `Vị trí minh họa ${locality}, Đà Nẵng`,
+    addr: `Khu vực ${locality}, Đà Nẵng (chưa xác minh)`,
     coords: Object.freeze({ latitude, longitude }), kind,
     materialIds: Object.freeze([...materialIds]),
     categories: Object.freeze([...new Set(materialIds.map(material => materialCategories[material]))]),
-    acceptedMaterials: Object.freeze(materialIds.map(material => `Minh họa: ${materialLabels[material]}`)),
+    acceptedMaterials: Object.freeze(materialIds.map(material => `${materialLabels[material]} (chưa xác minh)`)),
     acceptanceKnown: false, verified: false,
     coordinateEvidence: 'illustrative', materialEvidence: 'illustrative', hoursVerified: false,
-    hours: 'Chưa xác minh — điểm mẫu', access: null,
-    note: 'Dữ liệu mẫu để trải nghiệm bản đồ. Vị trí và nhóm vật liệu chỉ minh họa; chưa xác minh có thùng rác tại đây. Kiểm tra điểm thật và nhãn tiếp nhận trước khi mang rác đến.',
+    hours: 'Chưa xác minh', access: null,
+    note: 'Vị trí và loại rác tiếp nhận chưa được xác minh. Hãy kiểm tra trực tiếp trước khi mang rác đến.',
   });
 }
 

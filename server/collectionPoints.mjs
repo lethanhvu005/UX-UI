@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS point_images (id TEXT PRIMARY KEY, point_id TEXT NOT 
         db.exec('CREATE TABLE collection_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
         if (!db.prepare('SELECT 1 FROM collection_points LIMIT 1').get()) {
           for (const point of SAMPLE_COLLECTION_POINTS) {
-            db.prepare('INSERT INTO collection_points(id,name,addr,latitude,longitude,kind,note,hours,verified,sample) VALUES (?,?,?,?,?,?,?, ?,0,1)').run(point.id,point.name,point.addr,point.latitude,point.longitude,point.kind,'Điểm minh họa, chưa xác minh vị trí hoặc loại rác tiếp nhận.','Chưa xác minh');
+            db.prepare('INSERT INTO collection_points(id,name,addr,latitude,longitude,kind,note,hours,verified,sample) VALUES (?,?,?,?,?,?,?, ?,0,1)').run(point.id,point.name,point.addr,point.latitude,point.longitude,point.kind,'Chưa xác minh vị trí hoặc loại rác tiếp nhận.','Chưa xác minh');
             for (const material of point.materials) db.prepare('INSERT INTO point_waste_types VALUES (?,?)').run(point.id,material);
           }
         }
@@ -65,9 +65,10 @@ CREATE TABLE IF NOT EXISTS point_images (id TEXT PRIMARY KEY, point_id TEXT NOT 
     }
   } catch(error){db.close();throw error;}
   const rows=()=>db.prepare('SELECT * FROM collection_points ORDER BY id LIMIT 5000').all();
+  const cleanLegacyLabel = value => typeof value === 'string' ? value.replace(/Vị trí minh họa khu vực /g,'Khu vực ').replace(/Vị trí minh họa gần VKU/g,'Khu vực gần VKU').replace(/Điểm minh họa, /g,'').replace(/Dữ liệu mẫu để trải nghiệm bản đồ\./g,'').replace(/Vị trí và nhóm vật liệu chỉ minh họa;/g,'Vị trí và nhóm vật liệu chưa kiểm chứng;').replace(/Thùng mẫu /g,'Thùng rác ') : value;
   const view=row=>{
     const materialIds=db.prepare('SELECT material_id FROM point_waste_types WHERE point_id=? ORDER BY material_id').all(row.id).map(item=>item.material_id);
-    return {id:row.id,source:'server',sample:!!row.sample,verified:!!row.verified,name:row.name,addr:row.addr,coords:{latitude:row.latitude,longitude:row.longitude},kind:row.kind,materialIds,categories:[...new Set(materialIds.map(id=>categories[id]))],acceptedMaterials:materialIds,acceptanceKnown:!!row.verified,hours:row.hours,hoursVerified:false,note:row.note,updatedAt:row.updated_at};
+    return {id:row.id,source:'server',sample:!!row.sample,verified:!!row.verified,name:cleanLegacyLabel(row.name),addr:cleanLegacyLabel(row.addr),coords:{latitude:row.latitude,longitude:row.longitude},kind:row.kind,materialIds,categories:[...new Set(materialIds.map(id=>categories[id]))],acceptedMaterials:materialIds,acceptanceKnown:!!row.verified,hours:cleanLegacyLabel(row.hours),hoursVerified:false,note:cleanLegacyLabel(row.note),updatedAt:row.updated_at};
   };
   function authorized(auth) {
     const supplied = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : '';

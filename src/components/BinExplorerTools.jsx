@@ -15,7 +15,7 @@ export const BIN_OBSERVATION_STATUSES = [
 export function materialSummary(place) {
   const materials = getPlaceMaterialIds(place);
   return materials.length
-    ? `${place.sample ? 'Mẫu: ' : ''}${materials.map(id => BIN_MATERIALS.find(item => item.id === id)?.label).filter(Boolean).join(' · ')}`
+    ? `${place.sample ? 'Chưa xác minh · ' : ''}${materials.map(id => BIN_MATERIALS.find(item => item.id === id)?.label).filter(Boolean).join(' · ')}`
     : 'Chưa rõ vật liệu tiếp nhận';
 }
 
@@ -61,7 +61,7 @@ export function BinLegend({ onClose }) {
     <View style={styles.legendRow}><View style={styles.cluster}><Txt s={14} w="800" c="#fff">3</Txt></View><View style={{ flex: 1 }}><Txt s={13} w="700">Cụm nhiều địa điểm</Txt><Txt s={11} c="#728469" style={{ lineHeight: 16, marginTop: 3 }}>Chạm số để phóng to. Các điểm trùng vị trí có danh sách để chọn riêng.</Txt></View></View>
     <Txt s={12} c="#677D5B" style={{ lineHeight: 18 }}>Biểu tượng pin, điện tử, lá hoặc áo giúp nhận ra vật liệu đặc biệt. Màu sắc là quy ước của GreenSteps; luôn xem nhãn tại nơi tiếp nhận.</Txt>
     <Txt s={11} c="#728469" style={{ lineHeight: 17 }}>Dấu cảnh báo cạnh thùng là ghi nhận của bạn. Nhãn OpenStreetMap chỉ dữ liệu cộng đồng; nhãn Địa điểm của bạn chỉ điểm tự thêm.</Txt>
-    <Txt s={11} c="#8b6a37" style={{ lineHeight: 17 }}>Lớp Điểm mẫu gồm 40 thùng minh họa tại Đà Nẵng, tập trung quanh VKU và Ngũ Hành Sơn. Tọa độ và vật liệu chỉ dùng thử tính năng, chưa xác minh ngoài thực tế. Bật/tắt lớp bằng nút Điểm mẫu; điểm mẫu đã lưu vẫn xem được trong mục Đã lưu.</Txt>
+    <Txt s={11} c="#8b6a37" style={{ lineHeight: 17 }}>Các vị trí chưa xác minh tại Đà Nẵng có thể được bật hoặc tắt trên bản đồ. Tọa độ và vật liệu tiếp nhận chưa được kiểm chứng ngoài thực tế; hãy kiểm tra trước khi mang rác đến.</Txt>
   </ScrollView><Btn title="Đã hiểu" onPress={onClose} s={14} /></View>;
 }
 
