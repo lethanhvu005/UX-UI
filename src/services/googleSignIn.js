@@ -6,11 +6,11 @@ import { normalizeGoogleIdentity } from './auth';
 import { normalizeSocialAuth } from './social.js';
 
 const MESSAGES = {
-  EXPO_GO: 'Đăng nhập Google cần bản cài GreenSteps dành cho iOS. Expo Go chưa hỗ trợ tính năng này.',
-  WEB_UNSUPPORTED: 'Đăng nhập Google hiện hỗ trợ bản cài GreenSteps trên iOS. Bạn vẫn có thể dùng tài khoản email hoặc bản trải nghiệm trên web.',
-  ANDROID_UNSUPPORTED: 'Đăng nhập Google hiện được cấu hình cho iOS. Trên Android, hãy dùng tài khoản email hoặc bản trải nghiệm.',
-  CONFIGURATION: 'Đăng nhập Google chưa được cấu hình đầy đủ cho bản cài này.',
-  NATIVE_MODULE_MISSING: 'Bản cài này chưa có đăng nhập Google. Hãy dùng bản cài iOS mới của GreenSteps.',
+  EXPO_GO: 'Google Sign-In không chạy trong Expo Go. Hãy cài development build GreenSteps trên Android hoặc iPhone.',
+  WEB_UNSUPPORTED: 'Đăng nhập Google native chỉ hỗ trợ bản cài GreenSteps dành cho Android hoặc iOS. Trên web, hãy dùng tài khoản email.',
+  ANDROID_CONFIG_REQUIRED: 'Android chưa có OAuth Client ID hợp lệ. Cần tạo Android OAuth client đúng package com.greenlife.coursework và SHA-1 của bản build, rồi thêm EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID.',
+  CONFIGURATION: 'Đăng nhập Google chưa được cấu hình đầy đủ. Hãy kiểm tra OAuth Client ID, package hoặc bundle ID của bản cài.',
+  NATIVE_MODULE_MISSING: 'Bản cài này chưa tích hợp Google Sign-In native. Hãy tạo và cài development build mới của GreenSteps.',
   CANCELLED: 'Đã hủy đăng nhập Google.',
   IN_PROGRESS: 'Đăng nhập Google đang được xử lý. Vui lòng đợi một chút.',
   NATIVE_FAILED: 'Chưa đăng nhập được với Google. Vui lòng thử lại.',
@@ -33,20 +33,28 @@ export function googleRuntime() {
     platform: Platform.OS, executionEnvironment: Constants.executionEnvironment, appOwnership: Constants.appOwnership,
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || googleConfig.iosClientId,
     webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || googleConfig.webClientId,
+    androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || googleConfig.androidClientId || '',
     bundleIdentifier: Constants.expoConfig?.ios?.bundleIdentifier,
     expectedBundleIdentifier: googleConfig.iosBundleIdentifier,
+    androidPackage: Constants.expoConfig?.android?.package,
+    expectedAndroidPackage: googleConfig.androidPackageName || 'com.greenlife.coursework',
   };
 }
 export function googleSignInAvailability(runtime = googleRuntime()) {
   let code = null;
   if (runtime.platform === 'web') code = 'WEB_UNSUPPORTED';
   else if (runtime.executionEnvironment === 'storeClient' || runtime.appOwnership === 'expo') code = 'EXPO_GO';
-  else if (runtime.platform !== 'ios') code = 'ANDROID_UNSUPPORTED';
+  else if (runtime.platform !== 'ios' && runtime.platform !== 'android') code = 'WEB_UNSUPPORTED';
   else {
     const clientId = /^\d+-[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/;
     if (!clientId.test(runtime.iosClientId || '') || !clientId.test(runtime.webClientId || '')
-        || runtime.iosClientId.split('-')[0] !== runtime.webClientId.split('-')[0]
-        || (runtime.bundleIdentifier && runtime.expectedBundleIdentifier && runtime.bundleIdentifier !== runtime.expectedBundleIdentifier)) code = 'CONFIGURATION';
+        || runtime.iosClientId.split('-')[0] !== runtime.webClientId.split('-')[0]) code = 'CONFIGURATION';
+    else if (runtime.platform === 'ios' && runtime.bundleIdentifier && runtime.expectedBundleIdentifier
+      && runtime.bundleIdentifier !== runtime.expectedBundleIdentifier) code = 'CONFIGURATION';
+    else if (runtime.platform === 'android' &&
+      (!clientId.test(runtime.androidClientId || '')
+      || runtime.androidClientId.split('-')[0] !== runtime.webClientId.split('-')[0]
+      || (runtime.androidPackage && runtime.expectedAndroidPackage && runtime.androidPackage !== runtime.expectedAndroidPackage))) code = 'ANDROID_CONFIG_REQUIRED';
   }
   return { available: !code, code, message: code ? MESSAGES[code] : 'Đăng nhập bằng Google để kết nối tài khoản GreenSteps và trò chuyện.' };
 }
@@ -136,7 +144,7 @@ export async function signInWithGoogle({ runtime = googleRuntime(), loadSDK = lo
   checkCancelled(signal);
   if (!sdk.GoogleSignin?.configure || !sdk.GoogleSignin?.signIn) throw new GoogleSignInError('NATIVE_MODULE_MISSING');
   try {
-    sdk.GoogleSignin.configure({ iosClientId: runtime.iosClientId, webClientId: runtime.webClientId, offlineAccess: false });
+    sdk.GoogleSignin.configure({ ...(runtime.platform === 'ios' ? { iosClientId: runtime.iosClientId } : {}), webClientId: runtime.webClientId, offlineAccess: false });
     const result = await sdk.GoogleSignin.signIn();
     checkCancelled(signal);
     if (result?.type === 'cancelled') throw new GoogleSignInError('CANCELLED');
@@ -152,7 +160,7 @@ export async function signInWithGoogle({ runtime = googleRuntime(), loadSDK = lo
   }
 }
 export function signOutGoogle({ runtime = googleRuntime(), loadSDK = loadNativeSDK, isCurrent = () => true } = {}) {
-  if (runtime.platform !== 'ios' || runtime.executionEnvironment === 'storeClient' || runtime.appOwnership === 'expo') return Promise.resolve();
+  if (!['ios', 'android'].includes(runtime.platform) || runtime.executionEnvironment === 'storeClient' || runtime.appOwnership === 'expo') return Promise.resolve();
   // Schedule before returning. A subsequent Google sign-in waits for cleanup,
   // and an obsolete logout never calls native signOut for a newer app session.
   nativeCleanup = nativeCleanup.then(async () => {
