@@ -30,5 +30,5 @@ export function answerWasteQuestion(question, previousMaterial = null) {
     const useful = rules.filter(rule => !/màu /i.test(rule));
     return `${item.title}\n${item.desc.replace(/ – /g, ': ')}\n${(useful.length ? useful : rules).slice(0,3).map(rule => `• ${rule}`).join('\n')}`;
   });
-  return { text: `${sections.join('\n\n')}\n\nMàu thùng và loại vật liệu được nhận có thể khác nhau theo nơi thu gom. Hãy xem nhãn hướng dẫn tại điểm đó.`, materialId: material.id, route: 'handbookItem', params: { id: material.id }, action: 'Mở sổ tay chi tiết' };
+  return { text: sections.join('\n\n'), materialId: material.id, route: 'handbookItem', params: { id: material.id }, action: 'Mở sổ tay chi tiết' };
 }
