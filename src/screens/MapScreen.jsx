@@ -59,7 +59,7 @@ export function MapScreen() {
   const savedIds=preferences.savedPlaceIds??[];
   const travelMode=TRAVEL_MODES.some(m=>m.id===preferences.mode)?preferences.mode:'driving';
   const legacy=SAMPLE_PLACES.filter(p=>savedIds.includes(p.id)||(preferences.stops??[]).includes(p.id));
-  const allPlaces=unique([...(serverPoints ?? DA_NANG_SAMPLE_BINS),...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy]).map(refreshSampleBinName);
+  const allPlaces=unique([...(serverPoints === null ? DA_NANG_SAMPLE_BINS : []),...(preferences.stopPlaces??[]),...(store.customPlaces??[]),...(preferences.savedPlaces??[]),...(discovery?.places??[]),...legacy,...(serverPoints ?? [])]).map(refreshSampleBinName);
   const observations=store.binObservations??{};
   const distanceBasis=origin?(originSource==='gps'?'Vị trí của bạn':'Điểm xuất phát'):'Tâm bản đồ';
   const selectedPlace=allPlaces.find(p=>p.id===selected?.id)??selected;
