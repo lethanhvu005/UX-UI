@@ -8,6 +8,7 @@ import { Btn, Icon, Overlay, Press, Txt, Screen, WhiteHeader } from '../ui';
 import { useNav, useStore } from '../nav';
 import { passwordError, registrationErrors, validEmail } from '../services/auth';
 import { googleSignInAvailability } from '../services/googleSignIn';
+import { socialGatewayUrl } from '../services/socialRuntime';
 
 // Keep the original green card / pill tabs while using the shared account server.
 export function Auth({ mode = 'login' }) {
@@ -24,6 +25,8 @@ export function Auth({ mode = 'login' }) {
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleHelp, setGoogleHelp] = useState(false);
   const [googleHelpError, setGoogleHelpError] = useState('');
+  const [checkingServer, setCheckingServer] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
   const [errors, setErrors] = useState({});
   const [message, setMessage] = useState('');
   const [recovery, setRecovery] = useState(null);
@@ -38,7 +41,7 @@ export function Auth({ mode = 'login' }) {
       ...(!validEmail(email) ? { email: 'Nhập địa chỉ email hợp lệ.' } : {}),
       ...(!pass ? { password: 'Nhập mật khẩu của bạn.' } : {}),
     } : registrationErrors({ name, email, password: pass, confirm });
-    setErrors(next); setMessage('');
+    setErrors(next); setMessage(''); setServerReady(false);
     if (Object.keys(next).length) return;
     const controller = new AbortController(); passwordRequest.current = controller;
     setBusy(true);
@@ -60,6 +63,23 @@ export function Auth({ mode = 'login' }) {
     } catch (error) { if (mounted.current && !controller.signal.aborted) setMessage(error.message || 'Không lưu được tài khoản. Vui lòng thử lại.'); }
     finally { passwordRequest.current = null; if (mounted.current) setBusy(false); }
   };
+  const checkAccountServer = async () => {
+    if (busy || checkingServer) return;
+    setCheckingServer(true); setMessage(''); setServerReady(false);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const base = socialGatewayUrl();
+      const response = await fetch(`${base}/api/health`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      const status = await response.json();
+      if (response.ok && status?.ok === true && status?.socialConfigured === true) {
+        setServerReady(true);
+        setMessage('Máy chủ tài khoản đang hoạt động. Bạn có thể đăng ký hoặc đăng nhập.');
+      } else setMessage('Đã kết nối máy chủ nhưng dịch vụ tài khoản chưa sẵn sàng. Hãy khởi động lại GreenSteps API phiên bản mới nhất.');
+    } catch {
+      setMessage('Điện thoại chưa kết nối được máy chủ tài khoản. Hãy chạy npm start trên máy tính và dùng cùng Wi-Fi; nếu dùng tunnel hoặc mạng khác, cấu hình EXPO_PUBLIC_API_URL tới máy chủ HTTPS.');
+    } finally { clearTimeout(timeout); if (mounted.current) setCheckingServer(false); }
+  };
   const googleLogin = async () => {
     if (busy) return;
     if (!googleAvailability.available) {
@@ -78,7 +98,9 @@ export function Auth({ mode = 'login' }) {
   };
   const openGoogleGuide = async () => {
     setGoogleHelpError('');
-    try { await Linking.openURL('https://github.com/lethanhvu005/UX-UI/blob/main/docs/GOOGLE_DANG_NHAP_IOS.md'); }
+    try { await Linking.openURL(Platform.OS === 'android'
+      ? 'https://github.com/lethanhvu005/UX-UI/blob/main/docs/GOOGLE_DANG_NHAP_ANDROID.md'
+      : 'https://github.com/lethanhvu005/UX-UI/blob/main/docs/GOOGLE_DANG_NHAP_IOS.md'); }
     catch { setGoogleHelpError('Chưa mở được hướng dẫn. Vui lòng thử lại.'); }
   };
   return (
@@ -107,8 +129,9 @@ export function Auth({ mode = 'login' }) {
                   </Press>
                   <Press label="Quên mật khẩu" onPress={() => nav.go('forgotPassword', { email })} disabled={busy} style={{ paddingVertical: z(10) }}><Txt s={12} c={C.greenDark} style={{ textDecorationLine: 'underline' }}>Quên mật khẩu?</Txt></Press>
                 </View>}
-                {!!message && <Notice text={message} />}
+                {!!message && <Notice text={message} success={serverReady} />}
                 <Action title={isLogin ? 'Đăng nhập' : 'Tạo tài khoản'} busy={busy && !googleBusy} disabled={busy} onPress={submit} />
+                <Press label="Kiểm tra kết nối máy chủ tài khoản" onPress={checkAccountServer} disabled={busy || checkingServer} style={{ marginTop: z(14), alignSelf: 'center', padding: z(8) }}><Txt s={12} w="600" c={C.greenDark}>{checkingServer ? 'Đang kiểm tra máy chủ…' : 'Kiểm tra kết nối máy chủ'}</Txt></Press>
                 {isLogin && <>
                   <View style={s.orRow}><View style={s.line} /><Txt s={12} c="#889688">Hoặc</Txt><View style={s.line} /></View>
                   <Press label="Đăng nhập với Google" onPress={googleLogin} disabled={busy} style={[s.google, busy && { opacity: 0.55 }]}>{googleBusy ? <ActivityIndicator size="small" color="#4285F4" /> : <Icon name="logo-google" size={18} color="#4285F4" />}<Txt s={14}>{googleBusy ? 'Đang xác thực…' : 'Đăng nhập với Google'}</Txt></Press>
@@ -130,7 +153,7 @@ export function Auth({ mode = 'login' }) {
             <Txt s={21} w="700" center>Đăng nhập Google</Txt>
             <Txt s={14} center style={{ marginTop: z(14), lineHeight: z(21) }}>{googleAvailability.message}</Txt>
             {googleAvailability.code === 'EXPO_GO' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Expo Go không hỗ trợ đăng nhập Google native. Hãy cài bản development build của GreenSteps trên Android hoặc iPhone.</Txt>}
-            {googleAvailability.code === 'CONFIGURATION' && Platform.OS === 'android' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Android cần OAuth Client ID dành cho Android, đúng package và SHA-1 của bản cài. Xem hướng dẫn cấu hình trước khi thử lại.</Txt>}
+            {googleAvailability.code === 'ANDROID_CONFIG_REQUIRED' && Platform.OS === 'android' && <Txt s={13} c="#648064" center style={{ marginTop: z(10), lineHeight: z(20) }}>Android cần OAuth Client ID dành cho Android, đúng package và SHA-1 của bản cài. Xem hướng dẫn cấu hình trước khi thử lại.</Txt>}
             {!!googleHelpError && <Notice text={googleHelpError} />}
             <Btn title="Xem hướng dẫn cài Google" onPress={openGoogleGuide} s={13} style={{ marginTop: z(20) }} />
             <Press label="Đóng hướng dẫn Google" onPress={() => setGoogleHelp(false)} style={{ alignSelf: 'center', padding: z(14), marginTop: z(4) }}><Txt s={14} c={C.greenDark}>Đóng</Txt></Press>
