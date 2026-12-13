@@ -121,7 +121,7 @@ export function Home() {
           </View>
           <View style={{ flex: 1, alignItems: 'center', paddingLeft: z(8) }}>
             <Txt s={20} w="700" c={C.green} style={{ letterSpacing: 4 }}>GreenSteps</Txt>
-            <Txt s={10} w="600" center style={{ marginTop: z(6) }}>Số liệu minh họa thiết kế · <Txt s={11} w="600" c="#4f81bc">rác thải</Txt> sinh hoạt đô thị <Txt s={11} w="600" c="#4f81bc">toàn cầu</Txt> hiện nay</Txt>
+            <Txt s={10} w="600" center style={{ marginTop: z(6) }}>Số liệu minh họa · <Txt s={11} w="600" c="#4f81bc">rác thải</Txt> sinh hoạt đô thị <Txt s={11} w="600" c="#4f81bc">toàn cầu</Txt> hiện nay</Txt>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: z(8), justifyContent: 'center', marginTop: z(14), width: z(150) }}>
               {[['2.3B+', 'Tổng lượng rác toàn cầu'], ['19%+', 'Rác được tái chế'], ['300M+', 'Rác nhựa'], ['3.8B+', 'Dự báo 2050']].map(([v, l]) => (
                 <View key={v} style={st.stat}>
@@ -149,7 +149,7 @@ export function Home() {
               </Press>;
             })}
           </View>
-          <Txt s={10} c={C.grey} center>Hồ sơ của bạn và 4 thành viên minh họa · Chạm để xem giới thiệu</Txt>
+          <Txt s={10} c={C.grey} center>4 thành viên minh họa</Txt>
           <Txt s={12} w="500" center style={{ marginTop: z(6) }}>“Hành động nhỏ hôm nay - Môi trường xanh mai sau.”</Txt>
           <Txt s={14} w="300" center style={{ marginTop: z(10), lineHeight: z(18) }}>
             Mỗi việc làm đúng về rác thải đều góp phần giảm ô nhiễm, tái chế tài nguyên và bảo vệ sức khỏe cộng đồng. Chúng tôi mong muốn biến việc phân loại rác trở thành thói quen dễ dàng và thú vị cho tất cả mọi người.
