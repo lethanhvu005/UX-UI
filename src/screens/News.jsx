@@ -70,7 +70,6 @@ export function News({ savedOnly = false }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: z(22), paddingHorizontal: z(12) }}>
           <View style={{ flex: 1 }}>
             <Txt s={15} w="700" style={{ fontFamily: SERIF }}>{TABS.find(t => t[0] === tab)[1]}</Txt>
-            <Txt s={10} c="#818181" style={{ marginTop: z(5) }}>Nội dung mẫu từ thiết kế · {filtered.length} bài</Txt>
           </View>
           <Press label="Trang trước" disabled={actualPage === 0} onPress={() => setPage(Math.max(0, actualPage - 1))} style={[st.arrow, { backgroundColor: '#efefef' }]}><Icon name="chevron-back" size={16} /></Press>
           <Press label="Trang sau" disabled={actualPage >= pages - 1} onPress={() => setPage(Math.min(pages - 1, actualPage + 1))} style={[st.arrow, { backgroundColor: C.black, marginLeft: z(8) }]}><Icon name="chevron-forward" size={16} color={C.white} /></Press>
