@@ -94,6 +94,7 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
       createComment: (...args) => run('createComment', ...args),
       editComment: (...args) => run('editComment', ...args),
       deleteComment: (...args) => run('deleteComment', ...args),
+      likeComment: (...args) => run('likeComment', ...args),
       setLike: (...args) => run('setLike', ...args),
       async uploadPostImage(input, options = {}) {
         const { client } = get();

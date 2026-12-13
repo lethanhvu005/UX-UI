@@ -83,7 +83,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
   const communityService = community || (ownsCommunity ? createCommunityService({ dbPath: communityDbPath }) : null);
   const ownsCollectionPoints = !collectionPoints && !!collectionPointsDbPath;
   const collectionPointService = collectionPoints || (ownsCollectionPoints ? createCollectionPointService({dbPath:collectionPointsDbPath,adminToken:collectionPointsAdminToken}) : null);
-  const communityActions = new Set(['posts', 'postedit', 'postdelete', 'comments', 'comment', 'like', 'postimage']);
+  const communityActions = new Set(['posts', 'postedit', 'postdelete', 'comments', 'comment', 'commentlike', 'like', 'postimage']);
   const rateWindows = new Map();
   const socialWindows = new Map();
   let socialConcurrent = 0;

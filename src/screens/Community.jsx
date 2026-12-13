@@ -37,6 +37,7 @@ export function Community() {
   const [commentPost, setCommentPost] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [editingComment, setEditingComment] = useState(null);
+  const [replyTo, setReplyTo] = useState(null);
   const [menu, setMenu] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [image, setImage] = useState(null);
@@ -92,8 +93,8 @@ export function Community() {
     commentBusy.current = true;
     try {
       if (editingComment) await social.editComment(editingComment,content);
-      else await social.createComment(commentPost.id,content);
-      setCommentText(''); setEditingComment(null); await loadComments(commentPost.id);
+      else await social.createComment(commentPost.id,content,replyTo?{parentId:replyTo.id}:{});
+      setCommentText(''); setEditingComment(null); setReplyTo(null); await loadComments(commentPost.id);
     } catch (error) { setNotice(error.message || 'Chưa lưu được bình luận.'); }
     finally { commentBusy.current = false; }
   };
@@ -104,6 +105,10 @@ export function Community() {
       if (editingComment === id) { setEditingComment(null); setCommentText(''); }
       await loadComments(commentPost.id);
     } catch (error) { setNotice(error.message || 'Không xóa được bình luận.'); }
+  };
+  const toggleCommentLike = async comment => {
+    try {const result=await social.likeComment(comment.id,!comment.isLiked);setComments(rows=>rows.map(row=>row.id===comment.id?{...row,likes:result.likes,isLiked:result.liked}:row));}
+    catch(error){setNotice(error.message||'Chưa thích được bình luận.');}
   };
   const toggleLike = async post => {
     try {
@@ -163,7 +168,7 @@ export function Community() {
             </View>}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: z(8), marginTop: z(17) }}>
               <Press label={isLiked ? 'Bỏ thích' : 'Thích'} onPress={() => toggleLike(post)} style={st.action}><Icon name={isLiked ? 'heart' : 'heart-outline'} size={23} color={isLiked ? C.red : '#777'} /><Txt s={12}>{post.likes || 0}</Txt></Press>
-              <Press label="Bình luận" onPress={() => { setCommentPost(post); setEditingComment(null); setCommentText(''); setComments([]); void loadComments(post.id); }} style={st.action}><Icon name="chatbubble-ellipses-outline" size={21} /><Txt s={12}>{post.commentCount || 0} Bình luận</Txt></Press>
+              <Press label="Bình luận" onPress={() => { setCommentPost(post); setEditingComment(null); setReplyTo(null); setCommentText(''); setComments([]); void loadComments(post.id); }} style={st.action}><Icon name="chatbubble-ellipses-outline" size={21} /><Txt s={12}>{post.commentCount || 0} Bình luận</Txt></Press>
               {privacyOf(post) !== 'private' && <Press label="Chia sẻ bài viết" onPress={() => shareOutside(post)} style={st.action}><Icon name="paper-plane-outline" size={21} /></Press>}
               <Press label={isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết'} onPress={() => toggleSave(post.id)} style={{ padding: z(5) }}><Icon name={isSaved ? 'bookmark' : 'bookmark-outline'} size={22} color={isSaved ? C.green : C.black} /></Press>
             </View>
@@ -177,14 +182,47 @@ export function Community() {
         {menu && ownPost(menu) ? <><Btn title="Chỉnh sửa bài viết" onPress={() => { const post = menu; setMenu(null); nav.go('createPost', { post }); }} bg="#e8f5e9" color={C.greenDeep} style={{ marginTop: z(10) }} /><Btn title="Xóa bài viết" onPress={() => { setConfirmDelete(menu); setMenu(null); }} bg="#ffeded" color={C.red} style={{ marginTop: z(10) }} /></> : <Btn title="Ẩn bài viết này" onPress={() => { store.update(s => ({ hiddenPosts: [...new Set([...(s.hiddenPosts || []), menu.id])] })); setMenu(null); }} bg="#e8f5e9" color={C.greenDeep} style={{ marginTop: z(10) }} />}
       </View></Overlay>
       <Overlay visible={!!confirmDelete} onClose={() => setConfirmDelete(null)}><View style={st.sheet}><Txt s={20} w="700">Xóa bài viết?</Txt><Txt s={14} style={{ marginTop: z(12) }}>Bài viết và bình luận sẽ bị xóa khỏi Cộng đồng chung.</Txt><Btn title="Xóa" onPress={() => deletePost(confirmDelete)} bg={C.red} style={{ marginTop: z(20) }} /><Btn title="Giữ lại" onPress={() => setConfirmDelete(null)} bg="#edf8e8" color={C.greenDeep} style={{ marginTop: z(10) }} /></View></Overlay>
-      <Overlay visible={!!commentPost} onClose={() => setCommentPost(null)}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ width: '100%', maxHeight: '90%' }}><View style={[st.sheet,{ width: '100%', maxHeight: '100%' }]}><CloseX onPress={() => setCommentPost(null)} style={st.x} /><Txt s={20} w="700" center>Bình luận</Txt>
-        <ScrollView style={{ maxHeight: z(300), marginTop: z(18) }} keyboardShouldPersistTaps="handled">
-          {!comments.length && <Txt s={13} c={C.grey} center style={{ paddingVertical: z(25) }}>Hãy là người đầu tiên bình luận 🌱</Txt>}
-          {comments.map((comment,i) => <View key={comment.id || i} style={st.comment}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt s={12} w="700" style={{ flex: 1 }}>{comment.name}</Txt>{comment.ownerId === myId && <><Press label="Sửa bình luận" onPress={() => { setEditingComment(comment.id); setCommentText(comment.text); }} style={{ padding: z(5) }}><Icon name="create-outline" size={17} color={C.green} /></Press><Press label="Xóa bình luận" onPress={() => deleteComment(comment.id)} style={{ padding: z(5) }}><Icon name="trash-outline" size={16} color={C.red} /></Press></>}</View><Txt s={13} style={{ marginTop: z(4), lineHeight: z(20) }}>{comment.text}</Txt>{comment.sample && <Txt s={10} c={C.grey} style={{ marginTop: z(3) }}>Bình luận minh họa</Txt>}{comment.editedAt && <Txt s={10} c={C.grey}>Đã chỉnh sửa</Txt>}</View>)}
-        </ScrollView>
-        {editingComment && <Press label="Hủy sửa bình luận" onPress={() => { setEditingComment(null); setCommentText(''); }} style={{ paddingVertical: z(8) }}><Txt s={12} c={C.green}>Đang sửa bình luận · Hủy</Txt></Press>}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(8), marginTop: z(12) }}><TextInput value={commentText} onChangeText={setCommentText} onSubmitEditing={saveComment} maxLength={1000} placeholder="Viết bình luận..." accessibilityLabel="Bình luận của bạn" placeholderTextColor="#888" style={st.commentInput} /><Press label={editingComment ? 'Lưu bình luận' : 'Gửi bình luận'} disabled={!commentText.trim()} onPress={saveComment} style={[st.send, !commentText.trim() && { opacity: 0.4 }]}><Icon name="send" size={18} color={C.white} /></Press></View>
-      </View></KeyboardAvoidingView></Overlay>
+      <Overlay visible={!!commentPost} onClose={()=>{setCommentPost(null);setReplyTo(null);setEditingComment(null);}}>
+        <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={{width:'100%',maxHeight:'92%'}}>
+          <View style={[st.sheet,{width:'100%',maxHeight:'100%',paddingHorizontal:z(14)}]}>
+            <CloseX onPress={()=>setCommentPost(null)} style={st.x}/>
+            <Txt s={20} w="700" center>Bình luận</Txt>
+            <Txt s={11} c={C.grey} center style={{marginTop:z(5)}}>{comments.length} bình luận</Txt>
+            <ScrollView style={{maxHeight:z(405),marginTop:z(12)}} keyboardShouldPersistTaps="handled">
+              {!comments.length&&<Txt s={13} c={C.grey} center style={{paddingVertical:z(24)}}>Hãy là người đầu tiên bình luận 🌱</Txt>}
+              {comments.filter(c=>!c.parentId).map(root=><View key={root.id}>
+                {[root,...comments.filter(c=>c.parentId===root.id)].map((comment,i)=><View key={comment.id} style={{flexDirection:'row',gap:z(8),marginTop:z(12),marginLeft:i?z(25):0}}>
+                  <Img name={comment.avatar||'av_nonla_big'} style={{width:z(i?30:36),height:z(i?30:36),borderRadius:z(i?15:18)}}/>
+                  <View style={{flex:1,minWidth:0}}>
+                    <View style={{backgroundColor:'#eef4ea',borderRadius:z(15),paddingHorizontal:z(12),paddingVertical:z(9)}}>
+                      <Txt s={13} w="700">{comment.name}</Txt><Txt s={13} style={{marginTop:z(4),lineHeight:z(19)}}>{comment.text}</Txt>
+                      {comment.editedAt&&<Txt s={10} c={C.grey}>Đã chỉnh sửa</Txt>}
+                    </View>
+                    <View style={{flexDirection:'row',alignItems:'center',gap:z(11),marginTop:z(5),paddingLeft:z(7)}}>
+                      <Txt s={10} c={C.grey}>{new Date(comment.createdAt).toLocaleDateString('vi-VN')}</Txt>
+                      <Press label="Thích bình luận" onPress={()=>toggleCommentLike(comment)}><Txt s={11} w="700" c={comment.isLiked?C.greenDeep:'#647664'}>Thích {comment.likes||''}</Txt></Press>
+                      {!i&&<Press label={'Trả lời '+comment.name} onPress={()=>{setEditingComment(null);setReplyTo(comment);setCommentText('');}}><Txt s={11} w="700" c="#647664">Trả lời</Txt></Press>}
+                      {comment.ownerId===myId&&<>
+                        <Press label="Sửa bình luận" onPress={()=>{setReplyTo(null);setEditingComment(comment.id);setCommentText(comment.text);}}><Icon name="create-outline" size={16} color={C.green}/></Press>
+                        <Press label="Xóa bình luận" onPress={()=>deleteComment(comment.id)}><Icon name="trash-outline" size={16} color={C.red}/></Press>
+                      </>}
+                    </View>
+                  </View>
+                </View>)}
+              </View>)}
+            </ScrollView>
+            {(replyTo||editingComment)&&<View style={{flexDirection:'row',justifyContent:'space-between',paddingVertical:z(8)}}>
+              <Txt s={12} c={C.greenDeep}>{editingComment?'Đang sửa bình luận':`Trả lời ${replyTo?.name}`}</Txt>
+              <Press label="Hủy trả lời hoặc sửa" onPress={()=>{setReplyTo(null);setEditingComment(null);setCommentText('');}}><Icon name="close-circle-outline" size={20} color={C.grey}/></Press>
+            </View>}
+            <View style={{flexDirection:'row',alignItems:'center',gap:z(7),marginTop:z(12)}}>
+              <Img name={store.user.avatar||'av_nonla_big'} style={{width:z(34),height:z(34),borderRadius:z(17)}}/>
+              <TextInput value={commentText} onChangeText={setCommentText} multiline maxLength={1000} placeholder={replyTo?`Trả lời ${replyTo.name}...`:'Viết bình luận...'} accessibilityLabel="Bình luận của bạn" placeholderTextColor="#888" style={[st.commentInput,{maxHeight:z(105)}]}/>
+              <Press label={editingComment?'Lưu bình luận':replyTo?'Gửi trả lời':'Gửi bình luận'} disabled={!commentText.trim()} onPress={saveComment} style={[st.send,!commentText.trim()&&{opacity:0.4}]}><Icon name="send" size={18} color={C.white}/></Press>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Overlay>
       <Overlay visible={!!image} onClose={() => setImage(null)} dim="rgba(0,0,0,0.9)"><View style={{ width: '100%', height: '80%' }}>{image && <><CommunityImage social={social} imageId={image.images[image.index]} version={image.versions?.[image.images[image.index]]} mode="contain" style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Press label="Ảnh trước" disabled={image.index === 0} onPress={() => setImage(current => ({ ...current, index: Math.max(0,current.index-1) }))} style={{ padding: z(14), opacity: image.index === 0 ? 0.3 : 1 }}><Icon name="chevron-back" size={26} color={C.white} /></Press><Txt s={13} c={C.white}>{image.index+1}/{image.images.length}</Txt><Press label="Ảnh tiếp theo" disabled={image.index === image.images.length-1} onPress={() => setImage(current => ({ ...current, index: Math.min(current.images.length-1,current.index+1) }))} style={{ padding: z(14), opacity: image.index === image.images.length-1 ? 0.3 : 1 }}><Icon name="chevron-forward" size={26} color={C.white} /></Press></View></>}<CloseX onPress={() => setImage(null)} style={{ position: 'absolute', top: 0, right: 0 }} /></View></Overlay>
     </Screen>
   );

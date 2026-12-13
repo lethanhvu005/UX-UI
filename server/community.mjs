@@ -51,11 +51,14 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
       'CREATE INDEX IF NOT EXISTS post_images_post ON post_images(post_id,position);',
       'CREATE TABLE IF NOT EXISTS comments (id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, owner_id TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, edited_at INTEGER);',
       'CREATE INDEX IF NOT EXISTS comments_post ON comments(post_id,created_at,id);',
+      'CREATE TABLE IF NOT EXISTS comment_likes (comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE, account_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(comment_id,account_id));',
       'CREATE TABLE IF NOT EXISTS likes (post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, account_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,account_id));',
     ].join('\n'));
     // Existing installations may already have a database from an earlier version.
     const columns = db.prepare('PRAGMA table_info(post_images)').all().map(column => column.name);
     if (!columns.includes('modified_at')) db.exec('ALTER TABLE post_images ADD COLUMN modified_at INTEGER;');
+    if (!db.prepare('PRAGMA table_info(comments)').all().some(c=>c.name==='parent_id')) db.exec('ALTER TABLE comments ADD COLUMN parent_id TEXT REFERENCES comments(id) ON DELETE SET NULL;');
+    db.exec('CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent_id);');
     db.exec("CREATE TRIGGER IF NOT EXISTS community_image_touch AFTER UPDATE OF bytes,mime_type ON post_images BEGIN UPDATE post_images SET modified_at=CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) WHERE id=NEW.id; END;");
   } catch (error) { db.close(); throw error; }
   const one = (sql, ...values) => db.prepare(sql).get(...values);
@@ -89,8 +92,10 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
     commentCount: one('SELECT COUNT(*) AS n FROM comments WHERE post_id=?', row.id).n,
     isMine: row.owner_id === actor.id,
   });
-  const commentView = row => ({
-    id: row.id, postId: row.post_id, ownerId: row.owner_id,
+  const commentView = (actor,row) => ({
+    id: row.id, postId: row.post_id, parentId: row.parent_id || null, ownerId: row.owner_id,
+    likes: one('SELECT COUNT(*) n FROM comment_likes WHERE comment_id=?',row.id).n,
+    isLiked: !!one('SELECT 1 FROM comment_likes WHERE comment_id=? AND account_id=?',row.id,actor.id),
     name: row.name, avatar: row.avatar, text: row.text,
     createdAt: date(row.created_at), editedAt: row.edited_at == null ? null : date(row.edited_at),
   });
@@ -171,16 +176,20 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
   function comments(actor, query) {
     const post = requirePost(actor,query.get('postId'));
     const rows = all('SELECT * FROM comments WHERE post_id=? ORDER BY created_at,id LIMIT 200',post.id);
-    return { comments: rows.map(commentView) };
+    return { comments: rows.map(row=>commentView(actor,row)) };
   }
   function comment(actor, body) {
     if (!isObject(body) || !['create','edit','delete'].includes(body.action)) invalid();
     if (body.action === 'create') {
       const post = requirePost(actor,body.postId);
       const text = clean(body.text,1000,true), id = identifier('comment');
-      run('INSERT INTO comments(id,post_id,owner_id,name,avatar,text,created_at) VALUES(?,?,?,?,?,?,?)',
-        id,post.id,actor.id,actor.name,actor.avatar,text,now());
-      return { comment: commentView(one('SELECT * FROM comments WHERE id=?',id)) };
+      const parentId=body.parentId==null?null:key(body.parentId,'comment');
+      if(parentId){
+        const parent=one('SELECT id,post_id,parent_id FROM comments WHERE id=?',parentId);
+        if(!parent || parent.post_id!==post.id || parent.parent_id)invalid();
+      }
+      run('INSERT INTO comments(id,post_id,owner_id,name,avatar,text,created_at,parent_id) VALUES(?,?,?,?,?,?,?,?)',id,post.id,actor.id,actor.name,actor.avatar,text,now(),parentId);
+      return { comment: commentView(actor,one('SELECT * FROM comments WHERE id=?',id)) };
     }
     const id = key(body.id,'comment'), row = one('SELECT * FROM comments WHERE id=?',id);
     if (!row) missing();
@@ -192,7 +201,15 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
     }
     const text = clean(body.text,1000,true);
     run('UPDATE comments SET text=?,edited_at=? WHERE id=? AND owner_id=?',text,now(),id,actor.id);
-    return { comment: commentView(one('SELECT * FROM comments WHERE id=?',id)) };
+    return { comment: commentView(actor,one('SELECT * FROM comments WHERE id=?',id)) };
+  }
+  function commentLike(actor,body){
+    if(!isObject(body)||typeof body.liked!=='boolean')invalid();
+    const id=key(body.id,'comment'),row=one('SELECT * FROM comments WHERE id=?',id);
+    if(!row)missing();requirePost(actor,row.post_id);
+    if(body.liked)run('INSERT OR IGNORE INTO comment_likes(comment_id,account_id,created_at) VALUES(?,?,?)',id,actor.id,now());
+    else run('DELETE FROM comment_likes WHERE comment_id=? AND account_id=?',id,actor.id);
+    return {id,likes:one('SELECT COUNT(*) n FROM comment_likes WHERE comment_id=?',id).n,liked:body.liked};
   }
   function like(actor, body) {
     if (!isObject(body) || typeof body.liked !== 'boolean') invalid();
@@ -237,6 +254,7 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
     if (method === 'POST' && action === 'postdelete') return remove(actor,body);
     if (method === 'GET' && action === 'comments') return comments(actor,query);
     if (method === 'POST' && action === 'comment') return comment(actor,body);
+    if (method === 'POST' && action === 'commentlike') return commentLike(actor,body);
     if (method === 'POST' && action === 'like') return like(actor,body);
     if (method === 'POST' && action === 'postimage') return uploadImage(actor,body);
     if (method === 'GET' && action === 'postimage') return image(actor,query);

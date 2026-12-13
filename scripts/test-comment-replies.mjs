@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createCommunityService} from '../server/community.mjs';
+const actor=id=>({id:'usr_'+id.repeat(24),name:id,avatar:'av_nonla_big'});
+const a=actor('a'),b=actor('b');
+const invoke=(s,who,action,method='GET',body={},query={})=>s.handle({actor:who,method,pathname:'/api/social/'+action,body,query:new URLSearchParams(query)});
+test('comment replies, likes, ownership and post deletion',t=>{
+ const s=createCommunityService();t.after(()=>s.close());
+ const post=invoke(s,a,'posts','POST',{clientId:'post-test',text:'Bảo vệ môi trường',privacy:'public',images:[]}).post;
+ const root=invoke(s,b,'comment','POST',{action:'create',postId:post.id,text:'Bài viết tốt'}).comment;
+ const reply=invoke(s,a,'comment','POST',{action:'create',postId:post.id,parentId:root.id,text:'Cảm ơn bạn'}).comment;
+ assert.equal(reply.parentId,root.id);
+ assert.equal(invoke(s,b,'comments','GET',{}, {postId:post.id}).comments.length,2);
+ assert.throws(()=>invoke(s,b,'comment','POST',{action:'create',postId:post.id,parentId:reply.id,text:'lồng sâu'}),e=>e.status===400);
+ assert.throws(()=>invoke(s,a,'comment','POST',{action:'edit',id:root.id,text:'sửa sai'}),e=>e.status===403);
+ assert.equal(invoke(s,a,'commentlike','POST',{id:root.id,liked:true}).likes,1);
+ assert.equal(invoke(s,a,'commentlike','POST',{id:root.id,liked:true}).likes,1);
+ assert.equal(invoke(s,a,'comments','GET',{}, {postId:post.id}).comments.find(c=>c.id===root.id).isLiked,true);
+ assert.equal(invoke(s,b,'comments','GET',{}, {postId:post.id}).comments.find(c=>c.id===root.id).isLiked,false);
+ invoke(s,a,'commentlike','POST',{id:root.id,liked:false});
+ assert.equal(invoke(s,a,'comments','GET',{}, {postId:post.id}).comments.find(c=>c.id===root.id).likes,0);
+ invoke(s,b,'comment','POST',{action:'delete',id:root.id});
+ assert.equal(invoke(s,a,'comments','GET',{}, {postId:post.id}).comments[0].parentId,null);
+ invoke(s,a,'postdelete','POST',{id:post.id});
+ assert.equal(invoke(s,b,'posts').posts.length,0);
+});
