@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from '../primitives';
 import { LinearGradient } from '../primitives';
 import { C, z, shadow } from '../theme';
@@ -150,8 +150,6 @@ export function Gifts() {
   const [dayGift, setDayGift] = useState(0);
   const [confirm, setConfirm] = useState(null);
   const [got, setGot] = useState(null);
-  const [toast, setToast] = useState(false);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(false), 2200); return () => clearTimeout(t); }, [toast]);
   const busy = useRef(false);
   const [working, setWorking] = useState(false);
   const [issue, setIssue] = useState('');
@@ -179,7 +177,7 @@ export function Gifts() {
         if(result.ok) store.update(()=>({reminder:false,reminderId:null})); else setIssue(result.message);
       } else {
         const result=await scheduleDailyReminder({id:`checkin-${store.user.id||'demo'}`,title:'Một ngày sống xanh',body:'Điểm danh và ghi lại hành động xanh của bạn hôm nay.',hour:20,minute:0,route:'gifts'});
-        if(result.ok) {store.update(()=>({reminder:true,reminderId:result.notificationId}));setToast(true);} else setIssue(result.message);
+        if(result.ok) store.update(()=>({reminder:true,reminderId:result.notificationId})); else setIssue(result.message);
       }
     } finally {busy.current=false;setWorking(false);}
   };
@@ -238,15 +236,6 @@ export function Gifts() {
         </View>
       </Scroll>
 
-      {toast && (
-        <View style={st.notif} pointerEvents="none">
-          <Img name="logo" style={{ width: z(48), height: z(48), borderRadius: z(24) }} />
-          <View style={{ flex: 1, marginLeft: z(14) }}>
-            <View style={{ flexDirection: 'row' }}><Txt s={13} w="700" style={{ flex: 1 }}>GreenSteps</Txt><Txt s={10} c="#888">Bây giờ</Txt></View>
-            <Txt s={11} c="#333" style={{ marginTop: z(4) }}>Đã đặt nhắc nhở lúc 20:00 mỗi ngày. Hẹn bạn quay lại sống xanh!</Txt>
-          </View>
-        </View>
-      )}
       <Overlay visible={!!dayGift} onClose={() => setDayGift(0)} dim="rgba(255,255,255,0.7)">
         <View style={{ alignItems: 'center' }}>
           <Press label="Đóng" onPress={() => setDayGift(0)} style={{ alignSelf: 'flex-end', marginRight: z(30) }}><Icon name="close-circle-outline" size={26} /></Press>
