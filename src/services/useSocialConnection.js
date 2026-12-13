@@ -46,6 +46,16 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
     return () => { version.current++; if (active.current?.key === key) { active.current.client.dispose(); active.current = null; } };
   }, [ready, connectionKey, publish]);
 
+  // Online means an authenticated device has pinged within 65 seconds.
+  useEffect(()=>{
+    if(state.key!==connectionKey||state.status!=='ready')return;
+    let enabled=AppState.currentState==='active';
+    const ping=()=>{if(enabled)active.current?.client.heartbeat().catch(()=>{});};
+    const subscription=AppState.addEventListener('change',next=>{enabled=next==='active';if(enabled)ping();});
+    ping();const timer=setInterval(ping,25000);
+    return ()=>{clearInterval(timer);subscription.remove();};
+  },[connectionKey,state.key,state.status]);
+
   const methods = useMemo(() => {
     const get = () => {
       const connection = active.current;
@@ -59,6 +69,9 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
     return {
       async refresh() { const connection = get(); const value = await connection.client.me(); const user = normalizeSocialAccount(value.account); if (user.id !== accountId) throw new SocialClientError('BAD_RESPONSE'); get(); connection.user = user; publish(connectionKey, { status: 'ready', user, message: '' }); return user; },
       searchUsers: (...args) => run('searchUsers', ...args),
+      listFriends: (...args) => run('listFriends', ...args),
+      friendAction: (...args) => run('friendAction', ...args),
+      heartbeat: (...args) => run('heartbeat', ...args),
       listThreads: (...args) => run('listThreads', ...args),
       listMessages: (...args) => run('listMessages', ...args),
       sendMessage: (...args) => run('sendMessage', ...args),

@@ -48,7 +48,7 @@ test('Shared registration/login preserve credentials on server; directory expose
     assert.equal(bad.status, 401); assert.equal(bad.data.error.code, 'INVALID_CREDENTIALS');
   }
   const directory = await ok('/api/social/users?q=ba%20thien', { token: auth(a) });
-  assert.deepEqual(directory.users, [{ id: b.account.id, name: 'Bá Thiện', avatar: 'av_nonla_big', provider: 'local' }]);
+  assert.deepEqual(directory.users.map(({id,name,avatar,provider})=>({id,name,avatar,provider})), [{ id: b.account.id, name: 'Bá Thiện', avatar: 'av_nonla_big', provider: 'local' }]);
   assert.ok(!JSON.stringify(directory).includes('email'));
   const changed = await ok('/api/social/profile', { method: 'POST', token: auth(a), body: { name: 'Tên mới', avatar: 'av_boy1', id: b.account.id, email: b.account.email } });
   assert.equal(changed.account.id, a.account.id); assert.equal(changed.account.email, a.account.email);

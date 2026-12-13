@@ -147,6 +147,19 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
         digest TEXT NOT NULL, created_at INTEGER NOT NULL, read_at INTEGER,
         UNIQUE(sender_id,client_id), CHECK(sender_id<>recipient_id)
       );
+      CREATE TABLE IF NOT EXISTS friendships (
+        low_id TEXT NOT NULL REFERENCES social_accounts(id) ON DELETE CASCADE,
+        high_id TEXT NOT NULL REFERENCES social_accounts(id) ON DELETE CASCADE,
+        requested_by TEXT NOT NULL REFERENCES social_accounts(id) ON DELETE CASCADE,
+        state TEXT NOT NULL CHECK(state IN ('pending','accepted')),
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        PRIMARY KEY(low_id,high_id), CHECK(low_id<high_id)
+      );
+      CREATE INDEX IF NOT EXISTS friendships_high ON friendships(high_id,state);
+      CREATE TABLE IF NOT EXISTS social_presence (
+        account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,
+        last_seen INTEGER NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS social_messages_pair ON social_messages(sender_id,recipient_id,seq);
       CREATE INDEX IF NOT EXISTS social_messages_recipient ON social_messages(recipient_id,sender_id,read_at,seq);
     `);
@@ -157,6 +170,57 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
   const run = (sql, ...args) => db.prepare(sql).run(...args);
   const ownAccount = row => ({ id: row.id, provider: row.provider, name: row.name, email: row.email, avatar: row.avatar, createdAt: iso(row.created_at) });
   const peerAccount = row => ({ id: row.id, provider: row.provider, name: row.name, avatar: row.avatar });
+  const pair = (a,b) => a < b ? [a,b] : [b,a];
+  const friendship = (a,b) => {
+    const [low,high]=pair(a,b);
+    return one('SELECT * FROM friendships WHERE low_id=? AND high_id=?',low,high);
+  };
+  const statusFor = (a,b) => {
+    const relation=friendship(a,b);
+    return !relation?'none':relation.state==='accepted'?'friends':relation.requested_by===a?'sent':'received';
+  };
+  const onlineFor = id => {
+    const presence=one('SELECT last_seen FROM social_presence WHERE account_id=?',id);
+    return !!presence && now()-presence.last_seen < 65000;
+  };
+  const decoratedPeer = (actor,row) => ({...peerAccount(row),friendStatus:statusFor(actor.id,row.id),online:onlineFor(row.id)});
+  const touch = actor => run('INSERT INTO social_presence(account_id,last_seen) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET last_seen=excluded.last_seen',actor.id,now());
+  function friends(actor) {
+    const relations=all("SELECT * FROM friendships WHERE low_id=? OR high_id=? ORDER BY updated_at DESC LIMIT 200",actor.id,actor.id);
+    const accepted=[],incoming=[],outgoing=[];
+    for(const row of relations){
+      const id=row.low_id===actor.id?row.high_id:row.low_id;
+      const peer=accountRow(id);if(!peer)continue;
+      const data=decoratedPeer(actor,peer);
+      if(row.state==='accepted')accepted.push(data);
+      else if(row.requested_by===actor.id)outgoing.push(data);
+      else incoming.push(data);
+    }
+    return {friends:accepted,incoming,outgoing};
+  }
+  function friendAction(actor,body) {
+    if(!object(body)||!['send','accept','decline','cancel','remove'].includes(body.action))invalid();
+    const peer=peerFor(actor,body.peerId),[low,high]=pair(actor.id,peer.id),old=friendship(actor.id,peer.id);
+    const action=body.action;
+    if(action==='send') {
+      if(old?.state==='accepted')return {status:'friends'};
+      if(old?.state==='pending')return {status:statusFor(actor.id,peer.id)};
+      run("INSERT INTO friendships(low_id,high_id,requested_by,state,created_at,updated_at) VALUES (?,?,?,'pending',?,?)",low,high,actor.id,now(),now());
+    }else if(action==='accept') {
+      if(!old||old.state!=='pending'||old.requested_by===actor.id)fail(409,'CONFLICT','Không có lời mời kết bạn hợp lệ.');
+      run("UPDATE friendships SET state='accepted',updated_at=? WHERE low_id=? AND high_id=?",now(),low,high);
+    }else if(action==='decline') {
+      if(!old||old.state!=='pending'||old.requested_by===actor.id)fail(409,'CONFLICT','Không có lời mời để từ chối.');
+      run('DELETE FROM friendships WHERE low_id=? AND high_id=?',low,high);
+    }else if(action==='cancel') {
+      if(!old||old.state!=='pending'||old.requested_by!==actor.id)fail(409,'CONFLICT','Không có lời mời đã gửi.');
+      run('DELETE FROM friendships WHERE low_id=? AND high_id=?',low,high);
+    }else{
+      if(!old||old.state!=='accepted')fail(409,'CONFLICT','Hai tài khoản chưa là bạn bè.');
+      run('DELETE FROM friendships WHERE low_id=? AND high_id=?',low,high);
+    }
+    return {status:statusFor(actor.id,peer.id)};
+  }
   const accountRow = id => one('SELECT * FROM social_accounts WHERE id=?', id);
   const mediaView = row => row ? ({ id: row.id, kind: row.kind, mimeType: row.mime_type, size: row.size, duration: row.duration }) : null;
   const messageView = row => row ? ({ id: `msg_${row.seq}`, seq: row.seq, clientId: row.client_id, senderId: row.sender_id, recipientId: row.recipient_id,
@@ -260,13 +324,13 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     const limit = pageLimit(query.get('limit'), 30, 100), q = cleanText(query.get('q') || '', 254, { required: false });
     const normalized = normalizeName(q), email = normalizedEmail(q);
     const rows = all('SELECT * FROM social_accounts WHERE id<>? AND (?=\'\' OR instr(search_name,?)>0 OR email=?) ORDER BY search_name,id LIMIT ?', actor.id, q, normalized, email, limit + 1);
-    return { users: rows.slice(0, limit).map(peerAccount), hasMore: rows.length > limit };
+    return { users: rows.slice(0, limit).map(row=>decoratedPeer(actor,row)), hasMore: rows.length > limit };
   }
   function threads(actor, query) {
     const limit = pageLimit(query.get('limit'), 50, 100), before = cursor(query.get('before'), Number.MAX_SAFE_INTEGER);
     const rows = all(`SELECT CASE WHEN sender_id=? THEN recipient_id ELSE sender_id END peer_id,MAX(seq) last_seq
       FROM social_messages WHERE sender_id=? OR recipient_id=? GROUP BY peer_id HAVING MAX(seq)<? ORDER BY last_seq DESC LIMIT ?`, actor.id, actor.id, actor.id, before, limit + 1);
-    return { threads: rows.slice(0, limit).map(row => ({ peer: peerAccount(accountRow(row.peer_id)), lastMessage: messageView(one('SELECT * FROM social_messages WHERE seq=?', row.last_seq)),
+    return { threads: rows.slice(0, limit).map(row => ({ peer: decoratedPeer(actor,accountRow(row.peer_id)), lastMessage: messageView(one('SELECT * FROM social_messages WHERE seq=?', row.last_seq)),
       unreadCount: one('SELECT COUNT(*) n FROM social_messages WHERE sender_id=? AND recipient_id=? AND read_at IS NULL', row.peer_id, actor.id).n,
       ...reads(actor.id, row.peer_id) })), hasMore: rows.length > limit };
   }
@@ -372,8 +436,11 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     if (method === 'POST' && action === 'recover') return recover(body, signal);
     if (method === 'GET' && action === 'avatar') return publicAvatarImage(query);
     const actor = authorize(authorization);
+    if(action==='presence' && method==='POST'){touch(actor);return {ok:true};}
+    if(action==='friends' && method==='GET')return friends(actor);
+    if(action==='friend' && method==='POST')return friendAction(actor,body);
     if (method === 'GET' && action === 'me') return { account: ownAccount(actor) };
-    if (method === 'POST' && action === 'logout') { run('DELETE FROM social_sessions WHERE token_hash=?', actor.token_hash); return { ok: true }; }
+    if (method === 'POST' && action === 'logout') { run('DELETE FROM social_sessions WHERE token_hash=?', actor.token_hash);run('DELETE FROM social_presence WHERE account_id=?',actor.id); return { ok: true }; }
     if (method === 'POST' && action === 'password') return changePassword(actor, body, authorization, signal);
     if (method === 'POST' && action === 'profile') {
       if (!object(body)) invalid();

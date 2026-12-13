@@ -42,65 +42,77 @@ function ConnectionNotice({ social, onRetry }) {
 }
 
 export function RegisteredMessages() {
-  const nav = useNav(); const store = useStore(); const social = store.social || { status: 'needs-login' };
-  const api = useRef(social); api.current = social;
-  const active = useForeground();
-  const [query, setQuery] = useState(''); const [users, setUsers] = useState([]); const [threads, setThreads] = useState([]);
-  const [loading, setLoading] = useState(false); const [error, setError] = useState(''); const [refresh, setRefresh] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const reconnect = async () => { try { await api.current.refresh?.(); setRefresh(value => value + 1); } catch (cause) { setError(cleanError(cause)); } };
-  useEffect(() => {
-    if (!active || social.status !== 'ready') return undefined;
-    const controller = new AbortController(); let alive = true, timer;
-    const poll = async () => {
-      try {
-        const response = await api.current.listThreads({ signal: controller.signal });
-        if (alive) { setThreads(response.threads || []); setError(''); }
-      } catch (cause) { if (alive && !isCancelled(cause)) setError(cleanError(cause)); }
-      finally { if (alive) timer = setTimeout(poll, 3000); }
+  const nav=useNav(), store=useStore(), social=store.social||{status:'needs-login'};
+  const api=useRef(social);api.current=social;
+  const active=useForeground();
+  const [query,setQuery]=useState(''),[results,setResults]=useState([]),[friends,setFriends]=useState([]),[incoming,setIncoming]=useState([]),[outgoing,setOutgoing]=useState([]),[threads,setThreads]=useState([]);
+  const [loading,setLoading]=useState(false),[working,setWorking]=useState(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+  const reload=()=>setRefresh(n=>n+1);
+  useEffect(()=>{
+    if(!active||social.status!=='ready')return;
+    let live=true,timer;const controller=new AbortController();
+    const poll=async()=>{
+      try{
+        const [data,chats]=await Promise.all([api.current.listFriends({signal:controller.signal}),api.current.listThreads({signal:controller.signal})]);
+        if(live){setFriends(data.friends||[]);setIncoming(data.incoming||[]);setOutgoing(data.outgoing||[]);setThreads(chats.threads||[]);setError('');}
+      }catch(e){if(live&&!isCancelled(e))setError(cleanError(e));}
+      finally{if(live)timer=setTimeout(poll,6000);}
     };
-    poll(); return () => { alive = false; clearTimeout(timer); controller.abort(); };
-  }, [active, social.status, social.scopeKey, refresh]);
-  useEffect(() => {
-    if (!active || social.status !== 'ready') return undefined;
-    const controller = new AbortController(); let alive = true;
+    poll();return()=>{live=false;clearTimeout(timer);controller.abort();};
+  },[active,social.status,social.scopeKey,refresh]);
+  useEffect(()=>{
+    if(!active||social.status!=='ready'){setResults([]);return;}
+    let live=true;const controller=new AbortController();
+    if(!query.trim()){setResults([]);setLoading(false);return;}
     setLoading(true);
-    const timer = setTimeout(async () => {
-      try {
-        const response = await api.current.searchUsers(query.trim(), { limit: 30, signal: controller.signal });
-        if (alive) { setUsers((response.users || []).filter(user => user.id !== social.accountId)); setHasMore(!!response.hasMore); setError(''); }
-      } catch (cause) { if (alive && !isCancelled(cause)) setError(cleanError(cause)); }
-      finally { if (alive) setLoading(false); }
-    }, query.trim() ? 250 : 0);
-    return () => { alive = false; clearTimeout(timer); controller.abort(); };
-  }, [query, active, social.status, social.scopeKey, refresh]);
-  const open = peer => nav.go('chat', { channel: 'online', recipientId: peer.id, name: peer.name, avatar: peer.avatar });
-  const shownThreads = threads.filter(thread => matchName(thread.peer?.name || '', query));
-  const known = new Set(shownThreads.map(thread => thread.peer.id));
-  const available = users.filter(user => !known.has(user.id));
+    const timer=setTimeout(async()=>{
+      try{
+        const data=await api.current.searchUsers(query.trim(),{limit:30,signal:controller.signal});
+        if(live)setResults((data.users||[]).filter(p=>p.id!==social.accountId));
+      }catch(e){if(live&&!isCancelled(e))setError(cleanError(e));}
+      finally{if(live)setLoading(false);}
+    },300);
+    return()=>{live=false;clearTimeout(timer);controller.abort();};
+  },[query,active,social.status,social.scopeKey,refresh]);
+  const act=async(id,action)=>{
+    if(working)return;setWorking(id);setError('');
+    try{await api.current.friendAction(id,action);reload();}
+    catch(e){setError(cleanError(e));}
+    finally{setWorking(null);}
+  };
+  const open=peer=>nav.go('chat',{channel:'online',recipientId:peer.id,name:peer.name,avatar:peer.avatar});
+  const accepted=new Set(friends.map(p=>p.id));
+  const requestIds=new Set([...incoming,...outgoing].map(p=>p.id));
+  const searchable=results.filter(p=>!accepted.has(p.id)&&!requestIds.has(p.id));
+  const filteredFriends=friends.filter(p=>matchName(p.name,query));
+  const friendThreads=threads.filter(t=>accepted.has(t.peer.id));
+  const threadByPeer=new Map(friendThreads.map(t=>[t.peer.id,t]));
+  const row=(p,action,label,disabled=false)=> <View key={p.id} style={{flexDirection:'row',alignItems:'center',paddingHorizontal:z(18),paddingVertical:z(10),gap:z(8)}}>
+    <View style={{position:'relative'}}><Img name={avatarFor(p)} style={st.avatar}/>{p.online&&<View accessibilityLabel="Đang hoạt động" style={{position:'absolute',right:0,bottom:0,width:z(13),height:z(13),borderRadius:z(7),backgroundColor:'#20b65a',borderWidth:2,borderColor:'#fff'}}/>}</View>
+    <View style={{flex:1}}><Txt s={14} w="600">{p.name}</Txt><Txt s={11} c="#718174">{p.online?'Đang hoạt động':'Ngoại tuyến'}</Txt></View>
+    <Press label={label+' '+p.name} disabled={!!working||disabled} onPress={()=>act(p.id,action)} style={{backgroundColor:'#e5f2df',paddingHorizontal:z(12),paddingVertical:z(9),borderRadius:z(12)}}><Txt s={12} w="700" c={C.greenDeep}>{working===p.id?'…':label}</Txt></Press>
+  </View>;
   return <Screen nav={false}>
-    <WhiteHeader title="Bạn bè" size={28} />
-    <View style={st.search}><Icon name="search-outline" size={20} color={C.green} /><TextInput accessibilityLabel="Tìm tài khoản đã đăng ký" value={query} onChangeText={setQuery} placeholder="Tìm tên hoặc email bạn bè…" placeholderTextColor="#879787" style={st.searchInput} autoCapitalize="none" />{!!query && <Press label="Xóa tìm kiếm" onPress={() => setQuery('')} style={{ padding: z(4) }}><Icon name="close-circle" size={20} color="#7c8d7c" /></Press>}</View>
-    <ConnectionNotice social={social} onRetry={reconnect} />
-    {!!error && <View style={st.notice}><Txt s={12} c="#9b3d30" accessibilityRole="alert" style={{ flex: 1 }}>{error}</Txt><Press label="Tải lại danh sách bạn bè" onPress={reconnect}><Icon name="refresh" size={20} color={C.greenDeep} /></Press></View>}
-    <ScrollView style={{ flex: 1, minHeight: 0 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: z(28) }}>
-      <View style={st.sectionHead}><Txt s={16} w="700">Cuộc trò chuyện</Txt><Press label="Làm mới bạn bè" onPress={reconnect} style={{ padding: z(7) }}><Icon name="refresh" size={20} color={C.green} /></Press></View>
-      {shownThreads.map(thread => <PeerRow key={thread.peer.id} peer={thread.peer} onPress={() => open(thread.peer)} preview={`${thread.lastMessage?.senderId === social.accountId ? 'Bạn: ' : ''}${messagePreview(thread.lastMessage)}`} unread={thread.unreadCount} />)}
-      {shownThreads.length === 0 && <Txt s={12} c="#7b8b7b" style={st.empty}>Chưa có cuộc trò chuyện. Chọn một tài khoản bên dưới để gửi lời chào.</Txt>}
-      <View style={st.sectionHead}><Txt s={16} w="700">Tài khoản đã đăng ký</Txt>{loading && <ActivityIndicator size="small" color={C.green} />}</View>
-      {available.map(peer => <PeerRow key={peer.id} peer={peer} onPress={() => open(peer)} preview="Bắt đầu trò chuyện" />)}
-      {!loading && available.length === 0 && <Txt s={12} c="#7b8b7b" style={st.empty}>{query ? 'Không tìm thấy tài khoản phù hợp.' : 'Chưa có tài khoản khác. Bạn bè cần đăng ký trên cùng máy chủ của ứng dụng.'}</Txt>}
-      {hasMore && <Txt s={11} c="#7b8b7b" style={st.empty}>Nhập tên cụ thể hơn để tìm thêm tài khoản.</Txt>}
-      <Press label="Xem hội thoại cũ trên thiết bị" onPress={() => nav.go('messages', { legacy: true })} style={st.legacy}><Icon name="archive-outline" size={19} color={C.greenDeep} /><Txt s={12} c={C.greenDeep} style={{ flex: 1 }}>Hội thoại cũ trên thiết bị</Txt><Icon name="chevron-forward" size={18} color={C.greenDeep} /></Press>
+    <WhiteHeader title="Bạn bè" size={28}/>
+    <View style={st.search}><Icon name="search-outline" size={20} color={C.green}/><TextInput accessibilityLabel="Tìm người dùng theo tên" value={query} onChangeText={setQuery} placeholder="Tìm người dùng theo tên…" placeholderTextColor="#879787" style={st.searchInput} autoCapitalize="none"/>{!!query&&<Press label="Xóa tìm kiếm" onPress={()=>setQuery('')}><Icon name="close-circle" size={20} color="#7c8d7c"/></Press>}</View>
+    <ConnectionNotice social={social} onRetry={reload}/>
+    {!!error&&<Txt s={12} c="#b02b36" style={{marginHorizontal:z(18),marginVertical:z(9)}}>{error}</Txt>}
+    <ScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:z(40)}}>
+      {incoming.length>0&&<><View style={st.sectionHead}><Txt s={16} w="700">Lời mời kết bạn ({incoming.length})</Txt></View>{incoming.map(p=><View key={p.id}>{row(p,'accept','Đồng ý')}<Press label={'Từ chối '+p.name} onPress={()=>act(p.id,'decline')} disabled={!!working} style={{alignSelf:'flex-end',marginRight:z(20),marginBottom:z(8)}}><Txt s={12} c="#9b3d30">Từ chối</Txt></Press></View>)}</>}
+      {outgoing.length>0&&<><View style={st.sectionHead}><Txt s={16} w="700">Đang chờ đồng ý</Txt></View>{outgoing.map(p=>row(p,'cancel','Hủy lời mời'))}</>}
+      <View style={st.sectionHead}><Txt s={16} w="700">Bạn bè ({friends.length})</Txt><Press label="Làm mới" onPress={reload}><Icon name="refresh" size={20} color={C.green}/></Press></View>
+      {filteredFriends.map(p=><PeerRow key={p.id} peer={p} preview={threadByPeer.get(p.id)?messagePreview(threadByPeer.get(p.id).lastMessage):'Nhấn để trò chuyện'} unread={threadByPeer.get(p.id)?.unreadCount||0} onPress={()=>open(p)}/>)}
+      {filteredFriends.length===0&&<Txt s={12} c="#7b8b7b" style={st.empty}>Chưa có bạn bè phù hợp. Tìm tên để gửi lời mời kết bạn.</Txt>}
+      {!!query.trim()&&<><View style={st.sectionHead}><Txt s={16} w="700">Kết quả tìm kiếm</Txt>{loading&&<ActivityIndicator size="small" color={C.green}/>}</View>{searchable.map(p=>p.friendStatus==='received'?row(p,'accept','Đồng ý'):p.friendStatus==='sent'?row(p,'cancel','Hủy lời mời'):row(p,'send','Kết bạn'))}{!loading&&searchable.length===0&&<Txt s={12} c="#7b8b7b" style={st.empty}>Không có kết quả mới.</Txt>}</>}
     </ScrollView>
   </Screen>;
 }
 
-function PeerRow({ peer, preview, unread = 0, onPress }) {
+function PeerRow({peer,preview,unread=0,onPress}) {
   return <Press label={`Nhắn tin với ${peer.name}`} onPress={onPress} style={st.peer}>
-    <Img name={avatarFor(peer)} style={st.avatar} />
-    <View style={{ flex: 1, marginLeft: z(13) }}><Txt s={15} w="600" numberOfLines={1}>{peer.name}</Txt><Txt s={12} c="#778776" numberOfLines={1} style={{ marginTop: z(7) }}>{preview}</Txt></View>
-    {unread > 0 ? <View accessibilityLabel={`${unread} tin nhắn chưa đọc`} style={st.unread}><Txt s={11} w="700" c="#fff">{unread > 99 ? '99+' : unread}</Txt></View> : <Icon name="chevron-forward" size={18} color="#879787" />}
+    <View style={{position:'relative'}}><Img name={avatarFor(peer)} style={st.avatar}/>{peer.online&&<View accessibilityLabel="Đang hoạt động" style={{position:'absolute',right:0,bottom:0,width:z(13),height:z(13),borderRadius:z(7),backgroundColor:'#20b65a',borderWidth:2,borderColor:'#fff'}}/>}</View>
+    <View style={{flex:1,marginLeft:z(13)}}><Txt s={15} w="600">{peer.name}</Txt><Txt s={12} c="#778776" style={{marginTop:z(6)}}>{peer.online?'Đang hoạt động · ':''}{preview}</Txt></View>
+    {unread>0?<View style={st.unread}><Txt s={11} w="700" c="#fff">{unread>99?'99+':unread}</Txt></View>:<Icon name="chevron-forward" size={18} color="#879787"/>}
   </Press>;
 }
 
