@@ -188,7 +188,6 @@ export function Achievements() {
   const ranking = getDemoRanking(store);
   const podium = [ranking[1], ranking[0], ranking[2]];
   const rest = ranking.slice(3);
-  const localDemoPoints = ranking.some(member => member.pointsSource === 'local');
   return (
     <Screen bg="#a5d6a7" topBg={C.green} light active="profile">
       <Scroll>
@@ -204,7 +203,6 @@ export function Achievements() {
           <View style={st.achTrack}><View style={{ width: `${Math.min(100, (store.total % 200) / 2)}%`, height: '100%', borderRadius: z(15), backgroundColor: '#2e7d32' }} /></View>
         </View>
         <Txt s={14} w="700" c={C.greenDark} center style={{ marginTop: z(18) }}>Bảng xếp hạng minh họa · 5 thành viên</Txt>
-        <Txt s={11} c={C.greenDark} center style={{ marginTop: z(7), marginHorizontal: z(25), lineHeight: z(16) }}>{localDemoPoints ? 'Tên, ảnh và điểm của bạn lấy từ hồ sơ hiện tại. Xếp hạng dùng tổng điểm tích lũy; điểm của các thành viên khác là minh họa.' : 'Ảnh, giới thiệu và điểm của nhóm là dữ liệu minh họa.'}</Txt>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: z(30), marginTop: z(20) }}>
           {podium.map((member, i) => (
             <Press key={member.id} label={`Hạng ${member.rank}: ${member.name}, ${member.points} điểm`} onPress={() => setSelectedMember(member)} style={{ alignItems: 'center' }}>
@@ -292,7 +290,6 @@ export function CommunityNotifications() {
     <Screen bg={C.white} topBg={C.green} light active="profile">
       <GreenHeader title="Thông báo" align="left" right={<Press label="Thông báo hệ thống" onPress={() => nav.go('notifications')} style={{ padding: z(6) }}><Icon name="ellipsis-vertical" size={22} color={C.white} /></Press>} style={{ paddingBottom: z(20) }} />
       <Scroll contentStyle={{ paddingHorizontal: z(34) }}>
-        <Txt s={11} c="#7a8c7a" style={{ marginTop: z(14) }}>Gợi ý và thông báo cộng đồng minh họa</Txt>
         {rows.map(({ id, userId, section: sec, text, thumb, follow }) => {
           const person = DEMO_USER_BY_ID[userId];
           const head = sec !== last; last = sec;
@@ -304,7 +301,6 @@ export function CommunityNotifications() {
                 <Img name={person.avatar} style={{ width: z(52), height: z(52), borderRadius: z(26) }} />
                 <View style={{ flex: 1, marginLeft: z(6) }}>
                   <Txt s={15}><Txt s={15} w="700">{person.name}</Txt>{text}</Txt>
-                  <Txt s={11} c="#777" style={{ marginTop: z(10) }}>Thông báo minh họa</Txt>
                 </View>
                 {thumb && <Img name={thumb} style={{ width: z(48), height: z(56), borderRadius: z(6) }} />}
                 {follow && (
