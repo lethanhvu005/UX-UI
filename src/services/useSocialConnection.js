@@ -12,6 +12,7 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
   const live = useRef(null); live.current = { connectionKey, epoch: epochRef.current, locked };
   const active = useRef(null);
   const version = useRef(0);
+  const [retryVersion,setRetryVersion]=useState(0);
   const [state, setState] = useState({ key: '', status: 'guest', message: '', user: null });
   const publish = useCallback((key, next) => { if (live.current?.connectionKey === key) setState({ ...next, key }); }, []);
 
@@ -45,7 +46,7 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
       } catch (error) { if (current() && error.code !== 'CANCELLED') publish(key, { status: isSocialExpiredError(error) ? 'expired' : 'offline', user: binding.account, message: error.message }); }
     })().catch(() => { if (current()) publish(key, { status: 'offline', user: binding.account, message: 'Chưa kết nối được máy chủ trò chuyện. Hãy thử lại.' }); });
     return () => { version.current++; if (active.current?.key === key) { active.current.client.dispose(); active.current = null; } };
-  }, [ready, connectionKey, publish]);
+  }, [ready, connectionKey, retryVersion, publish]);
 
   // Online means an authenticated device has pinged within 65 seconds.
   useEffect(()=>{
@@ -117,5 +118,5 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
   // An account/server change may render before the previous effect cleans up.
   // Never expose the previous account's ready state or identity in that frame.
   const visible = state.key === connectionKey ? state : { status: sessionKind === 'account' ? 'connecting' : 'guest', user: binding?.account || null, message: '' };
-  return { status: visible.status, message: visible.message, user: visible.user, scopeKey, accountId, ...methods };
+  return { status: visible.status, message: visible.message, user: visible.user, scopeKey, accountId, reconnect: () => setRetryVersion(value => value + 1), ...methods };
 }

@@ -37,7 +37,7 @@ export function AdminScreen(){
   const act=async(method,payload,then)=>{
     if(busy)return;
     setBusy(true);setError('');setSuccess('');
-    try {const reply=await social.admin(method,payload);if(then)then(reply);setSuccess('Đã lưu thay đổi trên máy chủ.');reload();}
+    try {const reply=await social.admin(method,payload);if(then)await then(reply);setSuccess('Đã lưu thay đổi trên máy chủ.');reload();}
     catch(e){setError(e?.message||'Không thực hiện được yêu cầu.');}
     finally{setBusy(false);setConfirm('');}
   };
@@ -65,7 +65,14 @@ export function AdminScreen(){
       <View style={{flex:1}}><Txt s={21} w="800" c={C.greenDeep}>Quản trị GreenSteps</Txt><Txt s={11} c="#6d8271">Quản lý dữ liệu và quyền người dùng</Txt></View>
       <Icon name="shield-checkmark-outline" size={24} color={C.greenDeep}/>
     </View>
-    {social.status!=='ready'?<View style={styles.center}><Txt s={14}>Cần đăng nhập và kết nối máy chủ để quản trị.</Txt><Btn title="Đăng nhập" onPress={()=>nav.reset('login')}/></View>
+    {social.status!=='ready'?<View style={styles.center}>
+      <Icon name="cloud-offline-outline" size={37} color={C.greenDeep}/>
+      <Txt s={17} w="700" c={C.greenDeep}>Chưa kết nối được máy chủ tài khoản</Txt>
+      <Txt s={13} c="#617463">{social.message||'Kiểm tra kết nối máy chủ GreenSteps để tiếp tục quản trị.'}</Txt>
+      {['connecting'].includes(social.status)?<ActivityIndicator color={C.greenDeep}/>:<Btn title="Thử kết nối lại" onPress={()=>social.reconnect()}/>}
+      {['expired','needs-login'].includes(social.status)&&<Btn title="Đăng nhập lại tài khoản" onPress={()=>nav.reset('login')}/>}
+      <Btn title="Quay lại Cài đặt" onPress={nav.back}/>
+    </View>
       :role!=='admin'?<ScrollView contentContainerStyle={{padding:20,gap:12}}>
         <Icon name="lock-closed-outline" size={42} color={C.greenDeep}/>
         <SectionTitle>Thiết lập quản trị lần đầu</SectionTitle>
