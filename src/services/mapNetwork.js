@@ -98,7 +98,7 @@ function retryAfterMilliseconds(value, now) {
   return Number.isFinite(when) ? Math.max(0, when - now) : null;
 }
 
-export async function fetchMapJson(url, { signal, timeout = 9000, fetcher = fetch, service = 'map', now } = {}) {
+export async function fetchMapJson(url, { signal, timeout = 9000, fetcher = fetch, service = 'map', now, jsonBody, headers = {} } = {}) {
   if (signal?.aborted) throw mapError('aborted', service);
   const controller = new AbortController();
   let reader, interrupted, rejectInterrupted, finished = false;
@@ -116,7 +116,13 @@ export async function fetchMapJson(url, { signal, timeout = 9000, fetcher = fetc
   const timer = setTimeout(() => stop('timeout'), boundedTimeout(timeout, 15000));
   const read = async () => {
     if (interrupted) throw interrupted;
-    const response = await fetcher(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    const request = { signal: controller.signal, headers: { Accept: 'application/json', ...headers } };
+    if (jsonBody !== undefined) {
+      request.method = 'POST';
+      request.headers['Content-Type'] = 'application/json';
+      request.body = JSON.stringify(jsonBody);
+    }
+    const response = await fetcher(url, request);
     if (interrupted) throw interrupted;
     if (!response?.ok) {
       const status = Number(response?.status) || 0;
@@ -359,12 +365,25 @@ export async function searchMapAddress(query, options = {}) {
 const ROUTE_PROFILE_BASES = {
   driving: process.env.EXPO_PUBLIC_OSRM_DRIVING_URL || ENDPOINTS.route,
   walking: process.env.EXPO_PUBLIC_OSRM_WALKING_URL || 'https://routing.openstreetmap.de/routed-foot',
-  bicycling: process.env.EXPO_PUBLIC_OSRM_CYCLING_URL || 'https://routing.openstreetmap.de/routed-bike',
 };
-export function transportRouteUrl(origin, destination, stops = [], mode = 'driving') {
-  if (!Object.hasOwn(ROUTE_PROFILE_BASES, mode)) throw new Error('Phương tiện chưa hỗ trợ vẽ tuyến trên bản đồ.');
-  const positions = [origin,...stops.slice(0,3).map(p => p.coords || p),destination];
+const MOTORCYCLE_BASE = process.env.EXPO_PUBLIC_VALHALLA_URL || 'https://valhalla1.openstreetmap.de';
+function routePositions(origin, destination, stops) {
+  const positions = [origin, ...stops.slice(0,3).map(p => p.coords || p), destination];
   if (!positions.every(validCoordinates)) throw new Error('Cần tọa độ điểm xuất phát, điểm dừng và điểm đến để vẽ đường.');
+  return positions;
+}
+export function motorcycleRouteBody(origin, destination, stops = []) {
+  return {
+    locations: routePositions(origin, destination, stops).map(c => ({ lat: c.latitude, lon: c.longitude, type: 'break' })),
+    costing: 'motorcycle',
+    costing_options: { motorcycle: { use_highways: 0, use_trails: 0 } },
+    format: 'osrm', shape_format: 'geojson', units: 'kilometers',
+  };
+}
+export function transportRouteUrl(origin, destination, stops = [], mode = 'driving') {
+  if (mode !== 'motorcycle' && !Object.hasOwn(ROUTE_PROFILE_BASES, mode)) throw new Error('Phương tiện chưa hỗ trợ vẽ tuyến trên bản đồ.');
+  const positions = routePositions(origin, destination, stops);
+  if (mode === 'motorcycle') return `${MOTORCYCLE_BASE.replace(/\/$/, '')}/route`;
   const endpoint = ROUTE_PROFILE_BASES[mode].replace(/\/$/,'');
   return `${endpoint}/route/v1/driving/${positions.map(c => `${c.longitude.toFixed(6)},${c.latitude.toFixed(6)}`).join(';')}?overview=full&geometries=geojson&steps=true&alternatives=false`;
 }
@@ -389,10 +408,16 @@ export function parseDrivingRoute(data, mode = 'driving') {
   const coordinates = rawCoordinates.filter((_, i) => i % stride === 0 || i === rawCoordinates.length - 1);
   return { coordinates, distance: route.distance, duration: route.duration,
     steps: (route.legs || []).flatMap(leg => (leg.steps || []).map(step => ({ text:routeInstruction(step), distance:step.distance, duration:step.duration }))),
-    fetchedAt:Date.now(), source:'OSRM / OpenStreetMap', mode };
+    fetchedAt:Date.now(), source:mode === 'motorcycle' ? 'Valhalla / OpenStreetMap' : 'OSRM / OpenStreetMap', mode };
 }
 export async function fetchTransportRoute(origin, destination, stops = [], mode = 'driving', options = {}) {
-  return parseDrivingRoute(await fetchMapJson(transportRouteUrl(origin,destination,stops,mode), { ...options, timeout: boundedTimeout(options.timeout, ROUTE_TIMEOUT), service: 'route' }), mode);
+  const url = transportRouteUrl(origin, destination, stops, mode);
+  const request = { ...options, timeout: boundedTimeout(options.timeout, ROUTE_TIMEOUT), service: 'route' };
+  if (mode === 'motorcycle') {
+    request.jsonBody = motorcycleRouteBody(origin, destination, stops);
+    request.headers = { ...options.headers, 'X-Client-Id': 'github.com/lethanhvu005/UX-UI' };
+  }
+  return parseDrivingRoute(await fetchMapJson(url, request), mode);
 }
 export async function fetchDrivingRoute(origin, destination, stops = [], options = {}) {
   return fetchTransportRoute(origin, destination, stops, 'driving', options);

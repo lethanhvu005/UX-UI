@@ -259,10 +259,9 @@ test('Discovery, address and route calls use bounded cancellable deadlines and d
  await assert.rejects(fetchDrivingRoute(a,b,[],{fetcher:never,timeout:15}),error=>error.name==='TimeoutError'&&error.service==='route');
 });
 
-test('Pedestrian and bicycle routes use genuinely distinct server profiles and preserve route metadata',async()=>{
+test('Pedestrian routes use the separate walking profile and preserve route metadata',async()=>{
  const modes=[
   ['walking','routed-foot'],
-  ['bicycling','routed-bike'],
  ];
  const fake={code:'Ok',routes:[{distance:850,duration:660,geometry:{coordinates:[[a.longitude,a.latitude],[b.longitude,b.latitude]]},legs:[{steps:[{distance:850,duration:660,name:'Vỉa hè',maneuver:{type:'depart'}}]}]}]};
  for(const [mode,profile] of modes){
@@ -281,4 +280,35 @@ test('Pedestrian and bicycle routes use genuinely distinct server profiles and p
  assert.doesNotMatch(driving,/routed-(bike|foot)/);
  assert.throws(()=>transportRouteUrl(a,b,[],'transit'),/chưa hỗ trợ/);
  assert.throws(()=>transportRouteUrl(null,b,[],'walking'),/tọa độ/);
+});
+
+test('Motorcycle uses its own routing profile instead of bicycle or car', async()=>{
+ const {TRAVEL_MODES,normalizeTravelMode}=await import('../src/services/places.js');
+ assert.equal(TRAVEL_MODES.find(x=>x.id==='motorcycle')?.label,'Xe máy');
+ assert.equal(TRAVEL_MODES.find(x=>x.id==='bicycling'),undefined);
+ assert.equal(normalizeTravelMode('bicycling'),'motorcycle');
+ assert.equal(new URL(mapsDirectionsUrl({place:{id:'b',coords:b},origin:a,mode:'motorcycle'})).searchParams.get('travelmode'),'two-wheeler');
+ const stop={coords:{latitude:16.0600,longitude:108.2070}};
+ const fake={code:'Ok',routes:[{distance:1250,duration:240,geometry:{coordinates:[[a.longitude,a.latitude],[b.longitude,b.latitude]]},legs:[{steps:[{distance:1250,duration:240,maneuver:{type:'depart'}}]}]}]};
+ let requests=0;
+ const route=await fetchTransportRoute(a,b,[stop],'motorcycle',{fetcher:async (url,options)=>{
+   requests++;
+   assert.match(url,/\/route$/);
+   assert.doesNotMatch(url,/routed-bike|\/route\/v1\/driving/);
+   assert.equal(options.method,'POST');
+   assert.equal(options.headers['X-Client-Id'],'github.com/lethanhvu005/UX-UI');
+   const body=JSON.parse(options.body);
+   assert.equal(body.costing,'motorcycle');
+   assert.equal(body.format,'osrm');
+   assert.equal(body.shape_format,'geojson');
+   assert.deepEqual(body.locations.map(({lat,lon})=>[lat,lon]),[[a.latitude,a.longitude],[stop.coords.latitude,stop.coords.longitude],[b.latitude,b.longitude]]);
+   return new Response(JSON.stringify(fake));
+ }});
+ assert.equal(requests,1);
+ assert.equal(route.mode,'motorcycle');
+ assert.equal(route.source,'Valhalla / OpenStreetMap');
+ assert.equal(route.coordinates.length,2);
+ assert.equal(route.duration,240);
+ assert.throws(()=>transportRouteUrl(a,b,[],'bicycling'),/chưa hỗ trợ/);
+ await assert.rejects(fetchTransportRoute(a,b,[],'motorcycle',{fetcher:async()=>new Response('Unavailable',{status:503})}),error=>error.service==='route');
 });

@@ -11,10 +11,16 @@ export const PLACE_CATEGORIES = [
 
 export const TRAVEL_MODES = [
   { id: 'driving', icon: 'car-outline', label: 'Ô tô' },
-  { id: 'bicycling', icon: 'bicycle-outline', label: 'Xe đạp' },
+  { id: 'motorcycle', icon: 'motorbike', mc: true, label: 'Xe máy' },
   { id: 'transit', icon: 'bus-outline', label: 'Xe buýt' },
   { id: 'walking', icon: 'walk-outline', label: 'Đi bộ' },
 ];
+
+// Migrate saved transport preferences from earlier versions.
+export function normalizeTravelMode(mode, fallback = 'walking') {
+  const migrated = mode === 'bicycling' ? 'motorcycle' : mode;
+  return TRAVEL_MODES.some(item => item.id === migrated) ? migrated : fallback;
+}
 
 export function normalizePlaceText(value) {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim().replace(/\s+/g, ' ');
@@ -53,7 +59,9 @@ function destination(place) {
 }
 
 export function mapsDirectionsUrl({ place, origin, mode = 'walking', stops = [], avoid = [] }) {
-  const params = [['api', '1'], ['destination', destination(place)], ['travelmode', TRAVEL_MODES.some(item => item.id === mode) ? mode : 'walking'], ['dir_action', 'navigate']];
+  mode = normalizeTravelMode(mode);
+  const googleMode = mode === 'motorcycle' ? 'two-wheeler' : mode;
+  const params = [['api', '1'], ['destination', destination(place)], ['travelmode', googleMode], ['dir_action', 'navigate']];
   if (validCoordinates(origin)) params.push(['origin', `${origin.latitude},${origin.longitude}`]);
   const waypoints = stops.filter(stop => stop?.id !== place?.id && destination(stop)).slice(0, 3).map(destination);
   if (waypoints.length && mode !== 'transit') params.push(['waypoints', waypoints.join('|')]);
