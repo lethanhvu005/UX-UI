@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import { readAdminPayload, adminDashboardStats } from '../services/adminData';
-import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from '../primitives';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from '../primitives';
 import { Btn, Icon, Press, Screen, Txt } from '../ui';
 import { C } from '../theme';
 import { useNav, useStore } from '../nav';
@@ -50,7 +50,8 @@ export function AdminScreen(){
   const role=social?.status==='ready'?social.user?.role:null;
   const [tab,setTab]=useState('dashboard'),[loading,setLoading]=useState(false),[refresh,setRefresh]=useState(0),[response,setResponse]=useState(null);
   const [error,setError]=useState(''),[success,setSuccess]=useState(''),[busy,setBusy]=useState(false);
-  const [search,setSearch]=useState(''),[subTab,setSubTab]=useState('posts'),[confirm,setConfirm]=useState('');
+  const [search,setSearch]=useState(''),[searchQuery,setSearchQuery]=useState(''),[subTab,setSubTab]=useState('posts'),[confirm,setConfirm]=useState('');
+  const [menuOpen,setMenuOpen]=useState(false),[pointFilter,setPointFilter]=useState('all'),[contentFilter,setContentFilter]=useState('all');
   const [setupToken,setSetupToken]=useState('');
   const [setupStatus,setSetupStatus]=useState(null),[setupChecking,setSetupChecking]=useState(false),[setupError,setSetupError]=useState('');
   const [editingPoint,setEditingPoint]=useState(null),[pointForm,setPointForm]=useState(EMPTY_POINT);
@@ -70,8 +71,9 @@ export function AdminScreen(){
     social.adminSetupStatus().then(result=>{if(active)setSetupStatus(result);}).catch(e=>{if(active)setSetupError(e?.message||'Không đọc được trạng thái Admin.');}).finally(()=>{if(active)setSetupChecking(false);});
     return()=>{active=false;};
   },[social.status,role,social.scopeKey,refresh]);
+  useEffect(()=>{const timer=setTimeout(()=>setSearchQuery(search),320);return()=>clearTimeout(timer);},[search]);
   const command=tab==='moderation'?subTab:tab==='roles'?'users':tab;
-  const endpoint=command==='users'?'users?q='+encodeURIComponent(search):command;
+  const endpoint=command==='users'?'users?q='+encodeURIComponent(searchQuery):command;
   const responseKey=String(social.scopeKey||'')+'|'+endpoint+'|'+refresh;
   const data=readAdminPayload(response,responseKey,tab);
   useEffect(()=>{
@@ -87,15 +89,18 @@ export function AdminScreen(){
   const posts=tab==='moderation'&&Array.isArray(data?.items)?data.items:[];
   const points=tab==='points'&&Array.isArray(data?.points)?data.points:[];
   const content=tab==='content'&&Array.isArray(data?.items)?data.items:[];
+  const visiblePoints=points.filter(point=>pointFilter==='all'||(pointFilter==='verified'?!!point.verified:!point.verified));
+  const visibleContent=content.filter(item=>contentFilter==='all'||(contentFilter==='published'?!!item.published:contentFilter==='hidden'?!item.published:item.kind===contentFilter));
   const stats=tab==='dashboard'?adminDashboardStats(data):[];
-  const openPoint=p=>{setEditingPoint(p?.id||'new');setPointForm(p?{name:p.name,addr:p.addr,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),kind:p.kind,materials:(p.materialIds||[]).join(','),note:p.note||'',hours:p.hours||'',verified:!!p.verified}:EMPTY_POINT);};
-  const savePoint=()=>{const payload={name:pointForm.name,addr:pointForm.addr,latitude:Number(pointForm.latitude),longitude:Number(pointForm.longitude),kind:pointForm.kind,materialIds:pointForm.materials.split(',').map(x=>x.trim()).filter(Boolean),note:pointForm.note,hours:pointForm.hours,verified:pointForm.verified,sample:false};act('points',{action:editingPoint==='new'?'create':'update',...(editingPoint==='new'?{}:{id:editingPoint}),point:payload},()=>setEditingPoint(null));};
-  const openContent=item=>{setEditingContent(item?.id||'new');setContentForm(item?{kind:item.kind,title:item.title,description:item.description,image:item.image||'',cost:String(item.cost||80),category:item.category,published:item.published}:EMPTY_CONTENT);};
-  const saveContent=()=>act('content',{action:editingContent==='new'?'create':'update',...(editingContent==='new'?{}:{id:editingContent}),item:{...contentForm,cost:Number(contentForm.cost)}},()=>setEditingContent(null));
+  const openPoint=p=>{setError('');setEditingPoint(p?.id||'new');setPointForm(p?{name:p.name,addr:p.addr,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),kind:p.kind,materials:(p.materialIds||[]).join(','),note:p.note||'',hours:p.hours||'',verified:!!p.verified}:EMPTY_POINT);};
+  const savePoint=()=>{if(!pointForm.name.trim()||!pointForm.addr.trim()||!pointForm.latitude.trim()||!pointForm.longitude.trim()){setError('Vui lòng điền tên, địa chỉ và tọa độ điểm thu gom.');return;}const lat=Number(pointForm.latitude),lng=Number(pointForm.longitude);if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat<-90||lat>90||lng<-180||lng>180){setError('Tọa độ không hợp lệ. Vĩ độ từ -90 đến 90, kinh độ từ -180 đến 180.');return;}const payload={name:pointForm.name,addr:pointForm.addr,latitude:Number(pointForm.latitude),longitude:Number(pointForm.longitude),kind:pointForm.kind,materialIds:pointForm.materials.split(',').map(x=>x.trim()).filter(Boolean),note:pointForm.note,hours:pointForm.hours,verified:pointForm.verified,sample:false};act('points',{action:editingPoint==='new'?'create':'update',...(editingPoint==='new'?{}:{id:editingPoint}),point:payload},()=>setEditingPoint(null));};
+  const openContent=item=>{setError('');setEditingContent(item?.id||'new');setContentForm(item?{kind:item.kind,title:item.title,description:item.description,image:item.image||'',cost:String(item.cost||80),category:item.category,published:item.published}:EMPTY_CONTENT);};
+  const saveContent=()=>{if(!contentForm.title.trim()||!contentForm.description.trim()){setError('Vui lòng nhập tiêu đề và nội dung.');return;}return act('content',{action:editingContent==='new'?'create':'update',...(editingContent==='new'?{}:{id:editingContent}),item:{...contentForm,cost:Number(contentForm.cost)}},()=>setEditingContent(null));};
   const confirmAction=(key,text,run)=>confirm===key
     ? <View style={styles.confirm}><Txt s={12} c="#a1322e">{text}</Txt><View style={styles.actions}><Action label="Hủy" onPress={()=>setConfirm('')}/><Action label="Xác nhận" danger disabled={busy} onPress={run}/></View></View>
     : null;
-  const goTab=key=>{setTab(key);setConfirm('');setEditingPoint(null);setEditingContent(null);};
+  const goTab=key=>{setTab(key);setMenuOpen(false);setConfirm('');setEditingPoint(null);setEditingContent(null);setError('');};
+  const selectedSection=SECTIONS.find(([key])=>key===tab)||SECTIONS[0];
   return <Screen nav={false} bg="#f7faf6" topBg="#f7faf6">
     <View style={styles.header}>
       <Press label="Quay lại" onPress={nav.back} style={styles.backButton}><Icon name="arrow-back" size={21} color="#244d31"/></Press>
@@ -138,9 +143,15 @@ export function AdminScreen(){
         <Btn title="Quay lại" onPress={nav.back} bg="#e1edd7" color={C.greenDeep}/>
       </ScrollView>
       :<>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll} contentContainerStyle={styles.tabsContent}>
-          {SECTIONS.map(([key,label,icon])=><Press key={key} label={label} accessibilityState={{selected:tab===key}} onPress={()=>goTab(key)} style={[styles.tab,tab===key&&styles.tabActive]}><Icon name={icon} size={17} color={tab===key?'#fff':'#64806d'}/><Txt s={12} w="700" c={tab===key?'#fff':'#43664d'}>{label}</Txt></Press>)}
-        </ScrollView>
+        <View style={styles.navArea}>
+          <Press label="Chọn chức năng quản trị" accessibilityState={{expanded:menuOpen}} onPress={()=>setMenuOpen(value=>!value)} style={styles.sectionPicker}>
+            <View style={styles.pickerIcon}><Icon name={selectedSection[2]} size={19} color="#31774c"/></View>
+            <View style={{flex:1}}><Txt s={10} w="700" c="#8b9b8e">CHỨC NĂNG ĐANG XEM</Txt><Txt s={15} w="800" c="#224b32">{selectedSection[1]}</Txt></View>
+            <Txt s={12} c="#738f7a">{menuOpen?'Đóng':'Đổi mục'}</Txt>
+            <Icon name={menuOpen?'chevron-up':'chevron-down'} size={17} color="#477852"/>
+          </Press>
+          {menuOpen&&<View style={styles.menuGrid}>{SECTIONS.map(([key,label,icon])=><Press key={key} label={'Chuyển đến '+label} accessibilityState={{selected:tab===key}} onPress={()=>goTab(key)} style={[styles.menuItem,tab===key&&styles.menuItemActive]}><Icon name={icon} size={21} color={tab===key?'#fff':'#3a8155'}/><Txt s={12} w="700" c={tab===key?'#fff':'#355f43'}>{label}</Txt></Press>)}</View>}
+        </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           {!!error&&<View style={styles.warning}><Icon name="alert-circle-outline" size={18} color="#b43d3a"/><Txt s={12} c="#ab2c2c" style={{flex:1}}>{error}</Txt></View>}
           {!!success&&<View style={styles.success}><Icon name="checkmark-circle-outline" size={18} color="#287541"/><Txt s={12} c="#287541" style={{flex:1}}>{success}</Txt></View>}
@@ -201,15 +212,8 @@ export function AdminScreen(){
           {tab==='points'&&<>
             <PanelHeading title="Điểm thu gom" description={PANEL_DESCRIPTIONS.points}/>
             <View style={styles.sectionLabel}><StatusPill label={points.length+' địa điểm'}/><Action primary label="+ Thêm địa điểm" onPress={()=>openPoint(null)}/></View>
-            {editingPoint&&<View style={styles.editor}>
-              <Txt s={15} w="700">{editingPoint==='new'?'Thêm điểm':'Sửa điểm'}</Txt>
-              {[['Tên','name'],['Địa chỉ','addr'],['Vĩ độ','latitude'],['Kinh độ','longitude'],['Ghi chú','note'],['Giờ hoạt động','hours']].map(([label,key])=><Field key={key} label={label} value={pointForm[key]} numeric={key==='latitude'||key==='longitude'} onChangeText={value=>setPointForm(x=>({...x,[key]:value}))}/>)}
-              <Txt s={12} w="700">Loại địa điểm</Txt><View style={styles.actions}>{KINDS.map(([id,label])=><Action key={id} label={(pointForm.kind===id?'✓ ':'')+label} onPress={()=>setPointForm(x=>({...x,kind:id}))}/>)}</View>
-              <Field label="Loại rác (phân cách bằng dấu phẩy)" value={pointForm.materials} onChangeText={value=>setPointForm(x=>({...x,materials:value}))} placeholder={MATERIALS.join(', ')}/>
-              <Action label={pointForm.verified?'✓ Đã xác minh':'Chưa xác minh'} onPress={()=>setPointForm(x=>({...x,verified:!x.verified}))}/>
-              <View style={styles.actions}><Action label="Hủy" onPress={()=>setEditingPoint(null)}/><Action label={busy?'Đang lưu…':'Lưu điểm'} disabled={busy} onPress={savePoint}/></View>
-            </View>}
-            {!loading&&points.slice(0,200).map(point=><View key={point.id} style={styles.card}>
+            <View style={styles.filterRow}>{[['all','Tất cả'],['verified','Đã xác minh'],['unverified','Chưa xác minh']].map(([key,label])=><Press key={key} label={'Lọc '+label} accessibilityState={{selected:pointFilter===key}} onPress={()=>setPointFilter(key)} style={[styles.filterChip,pointFilter===key&&styles.filterChipActive]}><Txt s={11} w="700" c={pointFilter===key?'#fff':'#52745d'}>{label}</Txt></Press>)}</View>
+            {!loading&&visiblePoints.slice(0,200).map(point=><View key={point.id} style={styles.card}>
               <View style={styles.row}><View style={styles.listIcon}><Icon name="location-outline" size={19} color="#377c4b"/></View><View style={{flex:1}}><Txt s={13} w="700" c="#254a32">{point.name}</Txt><Txt s={11} c="#798579">{point.addr}</Txt></View></View><View style={{alignItems:'flex-start'}}><StatusPill tone={point.verified?'green':'amber'} label={point.verified?'Đã xác minh':'Chưa xác minh'}/></View>
               <View style={styles.actions}><Action label="Sửa" onPress={()=>openPoint(point)}/><Action label="Xóa" danger onPress={()=>setConfirm('point:'+point.id)}/></View>
               {confirmAction('point:'+point.id,'Xóa điểm thu gom khỏi dữ liệu chung?',()=>act('points',{action:'delete',id:point.id}))}
@@ -218,29 +222,76 @@ export function AdminScreen(){
           {tab==='content'&&<>
             <PanelHeading title="Quản lý nội dung" description={PANEL_DESCRIPTIONS.content}/>
             <View style={styles.sectionLabel}><StatusPill label={content.length+' mục nội dung'}/><Action primary label="+ Thêm nội dung" onPress={()=>openContent(null)}/></View>
-            {editingContent&&<View style={styles.editor}>
-              <Txt s={15} w="700">{editingContent==='new'?'Tạo nội dung':'Chỉnh sửa nội dung'}</Txt>
-              {editingContent==='new'&&<View style={styles.actions}>{[['news','Tin tức'],['knowledge','Sổ tay'],['reward','Phần thưởng']].map(([id,label])=><Action key={id} label={(contentForm.kind===id?'✓ ':'')+label} onPress={()=>setContentForm(f=>({...f,kind:id}))}/>)}</View>}
-              <Field label="Tiêu đề" value={contentForm.title} onChangeText={value=>setContentForm(f=>({...f,title:value}))}/>
-              <Field label="Nội dung / mô tả" value={contentForm.description} multiline onChangeText={value=>setContentForm(f=>({...f,description:value}))}/>
-              <Field label="Tên ảnh trong thư viện hoặc URL HTTPS" value={contentForm.image} onChangeText={value=>setContentForm(f=>({...f,image:value}))}/>
-              {contentForm.kind==='reward'&&<><Field label="Số điểm đổi quà" numeric value={contentForm.cost} onChangeText={value=>setContentForm(f=>({...f,cost:value}))}/><View style={styles.actions}>{CATEGORIES.map(([id,label])=><Action key={id} label={(contentForm.category===id?'✓ ':'')+label} onPress={()=>setContentForm(f=>({...f,category:id}))}/>)}</View></>}
-              <Action label={contentForm.published?'✓ Đang xuất bản':'Chưa xuất bản'} onPress={()=>setContentForm(f=>({...f,published:!f.published}))}/>
-              <View style={styles.actions}><Action label="Hủy" onPress={()=>setEditingContent(null)}/><Action label="Lưu nội dung" disabled={busy} onPress={saveContent}/></View>
-            </View>}
-            {!loading&&content.map(item=><View key={item.id} style={styles.card}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterRow}>{[['all','Tất cả'],['news','Tin tức'],['knowledge','Sổ tay'],['reward','Quà tặng'],['published','Đã đăng'],['hidden','Đang ẩn']].map(([key,label])=><Press key={key} label={'Lọc '+label} accessibilityState={{selected:contentFilter===key}} onPress={()=>setContentFilter(key)} style={[styles.filterChip,contentFilter===key&&styles.filterChipActive]}><Txt s={11} w="700" c={contentFilter===key?'#fff':'#52745d'}>{label}</Txt></Press>)}</ScrollView>
+            {!loading&&visibleContent.map(item=><View key={item.id} style={styles.card}>
               <View style={styles.row}><View style={styles.listIcon}><Icon name={item.kind==='news'?'newspaper-outline':item.kind==='knowledge'?'book-outline':'gift-outline'} size={19} color="#377c4b"/></View><View style={{flex:1}}><Txt s={13} w="700" c="#254a32">{item.title}</Txt><Txt s={11} c="#768574">{item.kind==='news'?'Tin tức':item.kind==='knowledge'?'Sổ tay':`Quà tặng · ${item.cost} điểm`}</Txt></View><StatusPill tone={item.published?'green':'amber'} label={item.published?'Đã đăng':'Đang ẩn'}/></View>
               <View style={styles.actions}><Action label="Sửa" onPress={()=>openContent(item)}/><Action label="Xóa" danger onPress={()=>setConfirm('content:'+item.id)}/></View>
               {confirmAction('content:'+item.id,'Xóa vĩnh viễn mục nội dung này?',()=>act('content',{action:'delete',id:item.id}))}
             </View>)}
           </>}
           {!loading&&data&&['users','roles','moderation','points','content'].includes(tab)&&!(accounts.length||posts.length||points.length||content.length)&&<EmptyPanel message="Chưa có dữ liệu để hiển thị."/>}
+          {!loading&&data&&((tab==='points'&&points.length>0&&!visiblePoints.length)||(tab==='content'&&content.length>0&&!visibleContent.length))&&<EmptyPanel message="Không có kết quả phù hợp với bộ lọc."/>}
           <Press label="Làm mới dữ liệu" onPress={reload} style={styles.refreshFooter}><Icon name="refresh-outline" size={15} color="#467353"/><Txt s={12} w="600" c="#467353">Làm mới dữ liệu</Txt></Press>
         </ScrollView>
       </>}
+      <Modal visible={!!editingPoint&&tab==='points'&&role==='admin'} animationType="slide" transparent onRequestClose={()=>setEditingPoint(null)}>
+        <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View style={{flex:1}}><Txt s={11} w="700" c="#8a9b8a">ĐIỂM THU GOM</Txt><Txt s={19} w="800" c="#1e472d">{editingPoint==='new'?'Thêm địa điểm':'Chỉnh sửa địa điểm'}</Txt></View>
+              <Press label="Đóng biểu mẫu" onPress={()=>setEditingPoint(null)} style={styles.modalClose}><Icon name="close" size={22} color="#54705b"/></Press>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
+              {!!error&&<View style={styles.warning}><Txt s={12} c="#ab2c2c">{error}</Txt></View>}
+              {[['Tên địa điểm','name'],['Địa chỉ','addr'],['Vĩ độ','latitude'],['Kinh độ','longitude'],['Ghi chú','note'],['Giờ hoạt động','hours']].map(([label,key])=><Field key={key} label={label} value={pointForm[key]} numeric={key==='latitude'||key==='longitude'} onChangeText={value=>setPointForm(x=>({...x,[key]:value}))}/>)}
+              <Txt s={12} w="700" c="#2d623b">Loại địa điểm</Txt><View style={styles.filterRow}>{KINDS.map(([id,label])=><Press key={id} label={label} onPress={()=>setPointForm(x=>({...x,kind:id}))} style={[styles.filterChip,pointForm.kind===id&&styles.filterChipActive]}><Txt s={11} c={pointForm.kind===id?'#fff':'#52745d'}>{label}</Txt></Press>)}</View>
+              <Field label="Loại rác (phân cách bằng dấu phẩy)" value={pointForm.materials} onChangeText={value=>setPointForm(x=>({...x,materials:value}))} placeholder={MATERIALS.join(', ')}/>
+              <Press label="Đổi trạng thái xác minh" onPress={()=>setPointForm(x=>({...x,verified:!x.verified}))} style={styles.toggleCard}><Icon name={pointForm.verified?'checkbox':'square-outline'} size={24} color="#287541"/><View style={{flex:1}}><Txt s={13} w="700" c="#275139">Đã xác minh địa điểm</Txt><Txt s={11} c="#708475">Chỉ bật khi thông tin đã được kiểm chứng thực tế.</Txt></View></Press>
+            </ScrollView>
+            <View style={styles.modalFooter}><Action label="Hủy" onPress={()=>setEditingPoint(null)}/><Action primary label={busy?'Đang lưu…':'Lưu địa điểm'} disabled={busy} onPress={savePoint}/></View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+      <Modal visible={!!editingContent&&tab==='content'&&role==='admin'} animationType="slide" transparent onRequestClose={()=>setEditingContent(null)}>
+        <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View style={{flex:1}}><Txt s={11} w="700" c="#8a9b8a">DANH MỤC NỘI DUNG</Txt><Txt s={19} w="800" c="#1e472d">{editingContent==='new'?'Tạo nội dung':'Chỉnh sửa nội dung'}</Txt></View>
+              <Press label="Đóng biểu mẫu" onPress={()=>setEditingContent(null)} style={styles.modalClose}><Icon name="close" size={22} color="#54705b"/></Press>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
+              {!!error&&<View style={styles.warning}><Txt s={12} c="#ab2c2c">{error}</Txt></View>}
+              {editingContent==='new'&&<><Txt s={12} w="700" c="#2d623b">Loại nội dung</Txt><View style={styles.filterRow}>{[['news','Tin tức'],['knowledge','Sổ tay'],['reward','Phần thưởng']].map(([id,label])=><Press key={id} label={label} onPress={()=>setContentForm(f=>({...f,kind:id}))} style={[styles.filterChip,contentForm.kind===id&&styles.filterChipActive]}><Txt s={11} c={contentForm.kind===id?'#fff':'#52745d'}>{label}</Txt></Press>)}</View></>}
+              <Field label="Tiêu đề" value={contentForm.title} onChangeText={value=>setContentForm(f=>({...f,title:value}))}/>
+              <Field label="Nội dung / mô tả" value={contentForm.description} multiline onChangeText={value=>setContentForm(f=>({...f,description:value}))}/>
+              <Field label="Tên ảnh trong thư viện hoặc URL HTTPS" value={contentForm.image} onChangeText={value=>setContentForm(f=>({...f,image:value}))}/>
+              {contentForm.kind==='reward'&&<><Field label="Số điểm đổi quà" numeric value={contentForm.cost} onChangeText={value=>setContentForm(f=>({...f,cost:value}))}/><Txt s={12} w="700" c="#2d623b">Danh mục phần thưởng</Txt><View style={styles.filterRow}>{CATEGORIES.map(([id,label])=><Press key={id} label={label} onPress={()=>setContentForm(f=>({...f,category:id}))} style={[styles.filterChip,contentForm.category===id&&styles.filterChipActive]}><Txt s={11} c={contentForm.category===id?'#fff':'#52745d'}>{label}</Txt></Press>)}</View></>}
+              <Press label="Đổi trạng thái xuất bản" onPress={()=>setContentForm(f=>({...f,published:!f.published}))} style={styles.toggleCard}><Icon name={contentForm.published?'checkbox':'square-outline'} size={24} color="#287541"/><View style={{flex:1}}><Txt s={13} w="700" c="#275139">Xuất bản nội dung</Txt><Txt s={11} c="#708475">{contentForm.published?'Hiển thị với người dùng.':'Chỉ hiển thị trong quản trị.'}</Txt></View></Press>
+            </ScrollView>
+            <View style={styles.modalFooter}><Action label="Hủy" onPress={()=>setEditingContent(null)}/><Action primary label={busy?'Đang lưu…':'Lưu nội dung'} disabled={busy} onPress={saveContent}/></View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
   </Screen>;
 }
 const styles=StyleSheet.create({
+  navArea:{backgroundColor:'#fff',borderBottomWidth:1,borderBottomColor:'#e7efe7',paddingHorizontal:16,paddingVertical:11},
+  sectionPicker:{minHeight:56,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:12,borderWidth:1,borderColor:'#e0eadd',borderRadius:15,backgroundColor:'#f7faf6'},
+  pickerIcon:{width:38,height:38,borderRadius:12,backgroundColor:'#e5f1e6',alignItems:'center',justifyContent:'center'},
+  menuGrid:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:9,marginTop:12},
+  menuItem:{width:'31.3%',minHeight:77,backgroundColor:'#f5f9f4',borderRadius:13,borderWidth:1,borderColor:'#e6eee3',alignItems:'center',justifyContent:'center',gap:7,padding:7},
+  menuItemActive:{backgroundColor:'#2c7b43',borderColor:'#2c7b43'},
+  filterScroll:{flexGrow:0,marginBottom:11},
+  filterRow:{flexDirection:'row',flexWrap:'wrap',gap:7,marginBottom:12,alignItems:'center'},
+  filterChip:{paddingHorizontal:12,paddingVertical:9,backgroundColor:'#edf5eb',borderRadius:12,minHeight:34,alignItems:'center',justifyContent:'center'},
+  filterChipActive:{backgroundColor:'#2c7b43'},
+  modalBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(15,35,22,0.48)'},
+  modalSheet:{backgroundColor:'#fdfefd',borderTopLeftRadius:25,borderTopRightRadius:25,maxHeight:'91%',minHeight:320,overflow:'hidden'},
+  modalHeader:{padding:19,borderBottomWidth:1,borderBottomColor:'#edf1eb',flexDirection:'row',gap:12,alignItems:'center'},
+  modalClose:{width:38,height:38,backgroundColor:'#edf4eb',borderRadius:12,alignItems:'center',justifyContent:'center'},
+  modalBody:{padding:20,paddingBottom:35},
+  modalFooter:{borderTopWidth:1,borderTopColor:'#edf1eb',padding:16,flexDirection:'row',justifyContent:'flex-end',gap:10,backgroundColor:'#fff'},
+  toggleCard:{padding:14,backgroundColor:'#eff7ee',borderRadius:14,flexDirection:'row',gap:12,alignItems:'center',marginTop:9,marginBottom:12},
   header:{flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:17,paddingTop:15,paddingBottom:16,backgroundColor:'#ffffff',borderBottomWidth:1,borderBottomColor:'#e9efe8'},
   backButton:{width:39,height:39,borderRadius:13,backgroundColor:'#eff6ee',alignItems:'center',justifyContent:'center'},
   refreshButton:{width:39,height:39,borderRadius:13,backgroundColor:'#eff6ee',alignItems:'center',justifyContent:'center'},
