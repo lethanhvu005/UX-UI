@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { conciseWasteItemName } from './itemName';
 import { Platform } from 'react-native';
 import { resolveGatewayUrl } from './gemini.js';
 import { prepareScanImage, validateScanPhoto, validatePreparedScanImage } from './scanImage.js';
@@ -68,7 +69,7 @@ export function normalizeWasteRecognitionResult(value) {
     return items.map(item => boundedText(item, 300));
   };
   return {
-    status, itemName: boundedText(value.itemName, 120), materialId: status === 'identified' ? value.materialId : 'unknown',
+    status, itemName: conciseWasteItemName(boundedText(value.itemName, 120)), materialId: status === 'identified' ? value.materialId : 'unknown',
     confidence: value.confidence, reason: boundedText(value.reason, 600),
     instructions: lines(value.instructions, 5), warnings: lines(value.warnings, 4),
   };

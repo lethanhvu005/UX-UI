@@ -11,6 +11,7 @@ import { useNav, useStore } from '../nav';
 import { persistMedia } from '../services/media';
 import { materialFor, newScanId, SCAN_MATERIALS } from '../services/scanning';
 import { recognizeWastePhoto } from '../services/wasteRecognition';
+import { conciseWasteItemName } from '../services/itemName';
 
 // Scan introduction (205:9581). Original Figma artwork and green card retained.
 export function ScanIntro() {
@@ -279,7 +280,7 @@ function recognitionSnapshot(value) {
   return {
     requestId: text(value.requestId, 100), provider: value.provider, model: text(value.model, 100),
     result: {
-      status: result.status, itemName: text(result.itemName, 120), materialId: materialFor(result.materialId) ? result.materialId : 'unknown',
+      status: result.status, itemName: conciseWasteItemName(text(result.itemName, 120)), materialId: materialFor(result.materialId) ? result.materialId : 'unknown',
       confidence: ['high', 'medium', 'low'].includes(result.confidence) ? result.confidence : 'low',
       reason: text(result.reason, 600), instructions: lines(result.instructions, 5), warnings: lines(result.warnings, 4),
     },
