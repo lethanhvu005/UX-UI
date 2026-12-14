@@ -39,7 +39,7 @@ function harness({saved=state.migrateEnvelope(null),signIn=async()=>verified,sav
  const exports={};const dependencies={
   react:{__esModule:true,default:react,...react},
   'react-native':{Platform:{OS:'ios'},AppState:{addEventListener:()=>({remove(){}})},BackHandler:{addEventListener:()=>({remove(){}})}},
-  './database':database,'./data/state':state,'./data/content':{GIFTS},'./services/progress':progress,'./services/auth':auth,'./services/googleSignIn':sdk,
+  './database':database,'./data/state':state,'./data/content':{GIFTS},'./services/catalog':{getCatalogGift:id=>Object.values(GIFTS).flat().find(gift=>gift.id===id)},'./services/progress':progress,'./services/auth':auth,'./services/googleSignIn':sdk,
   './services/social':social,'./services/socialRuntime':{socialGatewayUrl:()=> 'http://localhost:3001',socialSessionVault:{load:async()=>null,clear:async()=>{}},socialAuthRequest:async()=>{throw new Error('Unexpected social request in legacy Google test')}},
   './services/useSocialConnection':{useSocialConnection:()=>({status:'needs-login',scopeKey:'',accountId:null})},
  };
