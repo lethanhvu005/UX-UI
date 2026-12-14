@@ -1,4 +1,5 @@
-import React,{useEffect,useMemo,useState} from 'react';
+import React,{useEffect,useState} from 'react';
+import { readAdminPayload, adminDashboardStats } from '../services/adminData';
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from '../primitives';
 import { Btn, Icon, Press, Screen, Txt } from '../ui';
 import { C } from '../theme';
@@ -27,7 +28,7 @@ const Action=({label,onPress,danger=false,disabled=false})=><Press label={label}
 export function AdminScreen(){
   const nav=useNav(),store=useStore(),social=store.social;
   const role=social?.status==='ready'?social.user?.role:null;
-  const [tab,setTab]=useState('dashboard'),[loading,setLoading]=useState(false),[refresh,setRefresh]=useState(0),[data,setData]=useState(null);
+  const [tab,setTab]=useState('dashboard'),[loading,setLoading]=useState(false),[refresh,setRefresh]=useState(0),[response,setResponse]=useState(null);
   const [error,setError]=useState(''),[success,setSuccess]=useState(''),[busy,setBusy]=useState(false);
   const [search,setSearch]=useState(''),[subTab,setSubTab]=useState('posts'),[confirm,setConfirm]=useState('');
   const [setupToken,setSetupToken]=useState('');
@@ -49,21 +50,24 @@ export function AdminScreen(){
     social.adminSetupStatus().then(result=>{if(active)setSetupStatus(result);}).catch(e=>{if(active)setSetupError(e?.message||'Không đọc được trạng thái Admin.');}).finally(()=>{if(active)setSetupChecking(false);});
     return()=>{active=false;};
   },[social.status,role,social.scopeKey,refresh]);
+  const command=tab==='moderation'?subTab:tab==='roles'?'users':tab;
+  const endpoint=command==='users'?'users?q='+encodeURIComponent(search):command;
+  const responseKey=String(social.scopeKey||'')+'|'+endpoint+'|'+refresh;
+  const data=readAdminPayload(response,responseKey,tab);
   useEffect(()=>{
     if(role!=='admin')return;
-    let alive=true;setLoading(true);setData(null);setError('');
-    const command=tab==='moderation'?subTab:tab==='roles'?'users':tab;
-    social.admin(command==='points'?'points':command==='content'?'content':command==='users'?'users?q='+encodeURIComponent(search):command)
-      .then(value=>{if(alive)setData(value);}).catch(e=>{if(alive)setError(e?.message||'Không tải được dữ liệu quản trị.');}).finally(()=>{if(alive)setLoading(false);});
+    let alive=true;setLoading(true);setResponse(null);setError('');
+    social.admin(endpoint).then(value=>{
+      if(alive)setResponse({key:responseKey,tab,payload:value});
+    }).catch(e=>{if(alive)setError(e?.message||'Không tải được dữ liệu quản trị.');})
+      .finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;};
-  },[role,tab,subTab,search,refresh,social.scopeKey]);
-
-  // Responses differ by endpoint: dashboard.users is a number, users.users is an array.
-  // A tab switch can render once with the previous tab's response before its effect clears it.
+  },[role,endpoint,responseKey]);
   const accounts=(tab==='users'||tab==='roles')&&Array.isArray(data?.users)?data.users:[];
   const posts=tab==='moderation'&&Array.isArray(data?.items)?data.items:[];
   const points=tab==='points'&&Array.isArray(data?.points)?data.points:[];
   const content=tab==='content'&&Array.isArray(data?.items)?data.items:[];
+  const stats=tab==='dashboard'?adminDashboardStats(data):[];
   const openPoint=p=>{setEditingPoint(p?.id||'new');setPointForm(p?{name:p.name,addr:p.addr,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),kind:p.kind,materials:(p.materialIds||[]).join(','),note:p.note||'',hours:p.hours||'',verified:!!p.verified}:EMPTY_POINT);};
   const savePoint=()=>{const payload={name:pointForm.name,addr:pointForm.addr,latitude:Number(pointForm.latitude),longitude:Number(pointForm.longitude),kind:pointForm.kind,materialIds:pointForm.materials.split(',').map(x=>x.trim()).filter(Boolean),note:pointForm.note,hours:pointForm.hours,verified:pointForm.verified,sample:false};act('points',{action:editingPoint==='new'?'create':'update',...(editingPoint==='new'?{}:{id:editingPoint}),point:payload},()=>setEditingPoint(null));};
   const openContent=item=>{setEditingContent(item?.id||'new');setContentForm(item?{kind:item.kind,title:item.title,description:item.description,image:item.image||'',cost:String(item.cost||80),category:item.category,published:item.published}:EMPTY_CONTENT);};
@@ -120,9 +124,9 @@ export function AdminScreen(){
           {tab==='dashboard'&&!loading&&data&&<>
             <SectionTitle>Tổng quan hệ thống</SectionTitle>
             <View style={styles.statGrid}>
-              {[['Người dùng',data.users],['Admin',data.admins],['Bài viết',data.posts],['Bình luận',data.comments],['Điểm thu gom',data.collectionPoints],['Đã xác minh',data.verifiedPoints],['Lượt nhận diện',data.scans],['Nội dung',data.content]].map(([label,value])=><View key={label} style={styles.statCard}><Txt s={22} w="800" c={C.greenDeep}>{value??'—'}</Txt><Txt s={11} c="#6d826d">{label}</Txt></View>)}
+              {stats.map(([label,value])=><View key={label} style={styles.statCard}><Txt s={22} w="800" c={C.greenDeep}>{value??'—'}</Txt><Txt s={11} c="#6d826d">{label}</Txt></View>)}
             </View>
-            <Txt s={11} c="#768472" style={{marginTop:12,lineHeight:18}}>{data.scansNote}</Txt>
+            {!!data.scansNote&&<Txt s={11} c="#768472" style={{marginTop:12,lineHeight:18}}>{String(data.scansNote)}</Txt>}
           </>}
           {(tab==='users'||tab==='roles')&&!loading&&<>
             <SectionTitle>{tab==='users'?'Quản lý tài khoản':'Phân quyền Admin / User'}</SectionTitle>
