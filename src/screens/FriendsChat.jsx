@@ -117,6 +117,7 @@ export function RegisteredMessages() {
     <View style={st.inboxHeading}>
       <View style={st.inboxHeadingIcon}><Icon name="chatbubbles" size={22} color="#fff"/></View>
       <View style={{flex:1}}><Txt s={26} w="800" c="#203d2c">Tin nhắn</Txt><Txt s={11} c="#7e9182">Kết nối cùng bạn bè GreenSteps</Txt></View>
+      <Press label="Về trang chủ" onPress={()=>nav.reset('home')} style={st.headerRefresh}><Icon name="home-outline" size={22} color="#347b4a"/></Press>
       <Press label="Làm mới tin nhắn" onPress={reload} style={st.headerRefresh}><Icon name="refresh-outline" size={21} color="#347b4a"/></Press>
     </View>
     <View style={st.search}><Icon name="search-outline" size={20} color="#779481"/><TextInput accessibilityLabel="Tìm bạn bè và tài khoản" value={query} onChangeText={setQuery} placeholder="Tìm kiếm bạn bè…" placeholderTextColor="#93a298" style={st.searchInput} autoCapitalize="none"/>{!!query&&<Press label="Xóa tìm kiếm" onPress={()=>setQuery('')}><Icon name="close-circle" size={20} color="#819383"/></Press>}</View>
@@ -332,12 +333,13 @@ export function RegisteredChat() {
   return <Screen nav={false}>
     <ChatKeyboardFrame>
       <View style={st.chatHeader}>
-        <Press label="Quay lại" onPress={nav.back} style={st.chatBack}><Icon name="chevron-back" size={25} color="#31754b"/></Press>
+        <Press label="Thoát hội thoại về danh sách tin nhắn" onPress={()=>nav.replace('messages')} style={st.chatBack}><Icon name="chevron-back" size={25} color="#31754b"/></Press>
         <OnlineAvatar peer={{...peer,online:peerOnline}} size={45}/>
         <View style={{flex:1,marginLeft:z(11),gap:z(4)}}>
           <Txt s={16} w="800" c="#244832" numberOfLines={1}>{peer.name}</Txt>
           <View style={{flexDirection:'row',alignItems:'center',gap:z(5)}}>{peerOnline&&<View style={st.headerOnlineDot}/>}<Txt s={11} c={peerOnline?'#2b9955':'#88978a'}>{peerOnline?'Đang hoạt động':'Ngoại tuyến'}</Txt></View>
         </View>
+        <Press label="Về trang chủ" onPress={()=>nav.reset('home')} style={st.chatRefresh}><Icon name="home-outline" size={21} color="#3a8454"/></Press>
         <Press label="Tải lại hội thoại" onPress={reconnect} style={st.chatRefresh}><Icon name="refresh-outline" size={20} color="#3a8454"/></Press>
       </View>
       <ConnectionNotice social={social} onRetry={reconnect} />
