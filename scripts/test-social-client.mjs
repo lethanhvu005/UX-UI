@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createSocialClient, normalizeSocialAuth, socialRequest, SocialClientError } from '../src/services/social.js';
+import { createSocialClient, normalizeSocialAccount, normalizeSocialAuth, socialRequest, SocialClientError } from '../src/services/social.js';
 import { createSocialSessionVault } from '../src/services/socialSession.js';
 
 const baseUrl = 'https://greensteps.example.test';
