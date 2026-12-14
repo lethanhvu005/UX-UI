@@ -266,5 +266,20 @@ export function createCommunityService({ dbPath = ':memory:', now = () => Date.n
       run('UPDATE comments SET name=?,avatar=? WHERE owner_id=?',name,avatar,accountId);
     });
   }
-  return { handle, syncProfile, dbPath, close: () => db.close() };
+  function adminStats(){
+    return {posts:one('SELECT COUNT(*) n FROM posts').n,comments:one('SELECT COUNT(*) n FROM comments').n};
+  }
+  function adminList(kind){
+    if(kind==='posts')return {items:all('SELECT id,owner_id,name,text,privacy,created_at FROM posts ORDER BY seq DESC LIMIT 200').map(x=>({id:x.id,ownerId:x.owner_id,name:x.name,text:x.text,privacy:x.privacy,createdAt:x.created_at}))};
+    if(kind==='comments')return {items:all('SELECT id,post_id,owner_id,name,text,created_at FROM comments ORDER BY created_at DESC LIMIT 200').map(x=>({id:x.id,postId:x.post_id,ownerId:x.owner_id,name:x.name,text:x.text,createdAt:x.created_at}))};
+    reject(400,'INVALID_REQUEST','Danh mục nội dung không hợp lệ.');
+  }
+  function adminRemove(kind,id){
+    if(!['posts','comments'].includes(kind)||typeof id!=='string'||id.length>120)reject(400,'INVALID_REQUEST','Yêu cầu quản trị không hợp lệ.');
+    const table=kind==='posts'?'posts':'comments';
+    const result=run('DELETE FROM '+table+' WHERE id=?',id);
+    if(!result.changes)reject(404,'NOT_FOUND','Không tìm thấy nội dung.');
+    return {ok:true};
+  }
+  return { handle, syncProfile, adminStats, adminList, adminRemove, dbPath, close: () => db.close() };
 }

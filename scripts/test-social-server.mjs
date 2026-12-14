@@ -37,7 +37,7 @@ test('Shared registration/login preserve credentials on server; directory expose
   const b = await register('bob', { name: 'Bá Thiện' });
   assert.match(a.account.id, /^usr_[a-f0-9]{24}$/); assert.equal(a.account.provider, 'local');
   assert.match(a.recoveryCode, /^[A-F0-9]{8}(?:-[A-F0-9]{8}){3}$/);
-  assert.deepEqual(Object.keys(a.account).sort(), ['avatar', 'createdAt', 'email', 'id', 'name', 'provider']);
+  assert.deepEqual(Object.keys(a.account).sort(), ['avatar', 'blocked', 'createdAt', 'email', 'id', 'name', 'provider', 'role']);
   assert.ok(Date.parse(a.session.expiresAt) > Date.now());
   const login = await ok('/api/social/login', { method: 'POST', body: { email: ' ALICE@example.test ', password: PASSWORD } });
   assert.equal(login.account.id, a.account.id); assert.notEqual(login.session.token, a.session.token);

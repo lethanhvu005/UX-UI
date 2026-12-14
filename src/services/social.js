@@ -72,7 +72,7 @@ export function normalizeSocialAuth(value, { baseUrl, requireSession = true } = 
  * raw server diagnostics are copied into an Error, console or query string. */
 export async function socialRequest(path, { baseUrl, token, method = 'GET', payload, signal, timeoutMs = 15000, fetchImpl = globalThis.fetch, responseLimit = 1024 * 1024 } = {}) {
   cancelled(signal);
-  if (!/^\/api\/social\/[a-z]+(?:\?[^\r\n]*)?$/.test(path)) throw new SocialClientError('INVALID_REQUEST');
+  if (!/^\/api\/(?:social|admin)\/[a-z-]+(?:\?[^\r\n]*)?$/.test(path)) throw new SocialClientError('INVALID_REQUEST');
   const base = socialBaseUrl(baseUrl);
   if (token !== undefined && !/^[A-Za-z0-9_-]{32,256}$/.test(token)) throw new SocialClientError('AUTH_REQUIRED');
   const controller = new AbortController(); let expired = false, rejectStopped;
@@ -116,7 +116,7 @@ export function createSocialClient({ baseUrl, session, assertCurrent = () => {},
   const request = async (endpoint, { signal, ...options } = {}) => {
     check(); cancelled(signal); const controller = new AbortController(); const cancel = () => controller.abort();
     signal?.addEventListener('abort', cancel, { once: true }); active.add(controller);
-    try { const result = await socialRequest(`/api/social/${endpoint}`, { ...options, baseUrl: base, token: session.token, fetchImpl, signal: controller.signal }); check(); return result; }
+    try { const result = await socialRequest(endpoint.startsWith('admin:')?`/api/admin/${endpoint.slice(6)}`:`/api/social/${endpoint}`, { ...options, baseUrl: base, token: session.token, fetchImpl, signal: controller.signal }); check(); return result; }
     catch (error) { try { check(); } catch (obsolete) { throw obsolete; } onError(error); throw error; }
     finally { active.delete(controller); signal?.removeEventListener('abort', cancel); }
   };
@@ -136,6 +136,7 @@ export function createSocialClient({ baseUrl, session, assertCurrent = () => {},
     },
     dispose() { disposed = true; for (const c of active) c.abort(); active.clear(); },
     me: options => request('me', options),
+    admin: (endpoint,body,options={}) => request('admin:'+endpoint,{...options,...(body===undefined?{}:{method:'POST',payload:body})}),
     searchUsers: (q, { limit = 30, ...options } = {}) => request(`users?${query({ q, limit })}`, options),
     listFriends: options => request('friends',options),
     friendAction: (peerId,action,options) => request('friend',{...options,method:'POST',payload:{peerId,action}}),

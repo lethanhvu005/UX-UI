@@ -4,6 +4,7 @@ import { C, z, shadow } from '../theme';
 import { Btn, Icon, Img, Overlay, Press, Screen, Scroll, SearchBox, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
 import { ALL_ITEMS, HANDBOOK, WASTE_GROUPS } from '../data/content';
+import { useCatalog } from '../services/catalog';
 import { normalizePlaceText } from '../services/places';
 
 function itemRoute(name, group) {
@@ -179,7 +180,8 @@ export function HandbookList() {
   const store = useStore();
   const [q, setQ] = useState('');
   const [savedOnly, setSavedOnly] = useState(!!nav.route.params?.saved);
-  const items = HANDBOOK.filter(item => normalizePlaceText(`${item.name} ${item.desc}`).includes(normalizePlaceText(q)) && (!savedOnly || (store.handbookBookmarks ?? []).includes(item.id)));
+  const catalog=useCatalog();
+  const items = catalog.knowledge.filter(item => normalizePlaceText(`${item.name} ${item.desc}`).includes(normalizePlaceText(q)) && (!savedOnly || (store.handbookBookmarks ?? []).includes(item.id)));
   return (
     <Screen bg={C.white} topBg={C.green} light active={null}>
       <View style={[st.head, { paddingBottom: z(70) }]}>
@@ -218,7 +220,8 @@ export function HandbookList() {
 export function HandbookItem() {
   const nav = useNav();
   const store = useStore();
-  const h = HANDBOOK.find(x => x.id === nav.route.params?.id);
+  const catalog=useCatalog();
+  const h = catalog.knowledge.find(x => x.id === nav.route.params?.id);
   const [dos, setDos] = useState(true);
   const saved = (store.handbookBookmarks ?? []).includes(h?.id);
   const toggleSaved = () => store.update(s => ({ handbookBookmarks: (s.handbookBookmarks ?? []).includes(h.id) ? s.handbookBookmarks.filter(id => id !== h.id) : [...(s.handbookBookmarks ?? []), h.id] }));

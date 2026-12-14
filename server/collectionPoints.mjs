@@ -94,9 +94,9 @@ CREATE TABLE IF NOT EXISTS point_images (id TEXT PRIMARY KEY, point_id TEXT NOT 
     }catch(error){db.exec('ROLLBACK');throw error;}
     return {point:view(db.prepare('SELECT * FROM collection_points WHERE id=?').get(id))};
   }
-  function handle({method,pathname,body,authorization}) {
+  function handle({method,pathname,body,authorization,adminAuthorized=false}) {
     if(method==='GET' && pathname==='/api/collection-points')return {points:rows().map(view)};
-    authorized(authorization);
+    if(!adminAuthorized)authorized(authorization);
     if(method==='POST' && pathname==='/api/collection-points')return store('point_'+randomBytes(12).toString('hex'),body);
     const prefix='/api/collection-points/';
     if(!pathname.startsWith(prefix))fail(404,'NOT_FOUND','Đường dẫn không tồn tại.');
@@ -109,5 +109,5 @@ CREATE TABLE IF NOT EXISTS point_images (id TEXT PRIMARY KEY, point_id TEXT NOT 
     }
     fail(405,'INVALID_REQUEST','Phương thức chưa được hỗ trợ.');
   }
-  return {handle,close:()=>db.close()};
+  return {handle,adminStats:()=>({collectionPoints:db.prepare('SELECT COUNT(*) n FROM collection_points').get().n,verifiedPoints:db.prepare('SELECT COUNT(*) n FROM collection_points WHERE verified=1').get().n}),close:()=>db.close()};
 }

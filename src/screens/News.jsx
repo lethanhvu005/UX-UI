@@ -4,6 +4,7 @@ import { C, z, shadow } from '../theme';
 import { Btn, Icon, Img, Press, Screen, Scroll, Txt } from '../ui';
 import { useNav, useStore } from '../nav';
 import { NEWS, WASTE_TYPES } from '../data/content';
+import { useCatalog } from '../services/catalog';
 import { normalizePlaceText } from '../services/places';
 
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
@@ -16,7 +17,8 @@ export function News({ savedOnly = false }) {
   const [tab, setTab] = useState(TABS.some(([id]) => id === nav.route.params?.tab) ? nav.route.params.tab : 'all');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
-  const filtered = NEWS.filter(n => (!savedOnly || (store.savedArticles ?? []).includes(n.id)) && (tab === 'all' || (n.tabs ?? [n.tab]).includes(tab)) && normalizePlaceText(`${n.title} ${n.card}`).includes(normalizePlaceText(q)));
+  const catalog=useCatalog();
+  const filtered = catalog.news.filter(n => (!savedOnly || (store.savedArticles ?? []).includes(n.id)) && (tab === 'all' || (n.tabs ?? [n.tab]).includes(tab)) && normalizePlaceText(`${n.title} ${n.card}`).includes(normalizePlaceText(q)));
   const perPage = 8;
   const pages = Math.max(1, Math.ceil(filtered.length / perPage));
   const actualPage = Math.min(page, pages - 1);
@@ -117,7 +119,8 @@ function NewsCard({ n }) {
 export function NewsDetail() {
   const nav = useNav();
   const store = useStore();
-  const n = NEWS.find(x => x.id === nav.route.params?.id);
+  const catalog=useCatalog();
+  const n = catalog.news.find(x => x.id === nav.route.params?.id);
   const [more, setMore] = useState(false);
   const [shareError, setShareError] = useState('');
   const saved = (store.savedArticles ?? []).includes(n?.id);
@@ -145,13 +148,14 @@ export function NewsDetail() {
           </View>
         </View>
         <View style={{ paddingHorizontal: z(20), marginTop: z(4) }}>
-          <Txt s={11} c="#6b7b5e" style={{ marginBottom: z(12) }}>Bài viết mẫu</Txt>
+          <Txt s={11} c="#6b7b5e" style={{ marginBottom: z(12) }}>Tin tức xanh</Txt>
           {shareError ? <Txt s={12} c="#aa3928" accessibilityRole="alert" style={{ marginBottom: z(10) }}>{shareError}</Txt> : null}
           <Txt s={16} style={{ lineHeight: z(23) }}>
             {n.lead[0] ? <Txt s={16} w="700">{n.lead[0]}</Txt> : null}{n.lead[1]}
             {n.leadMore ? (more ? n.leadMore : <Txt s={16} w="700" onPress={() => setMore(true)}>…xem thêm</Txt>) : null}
           </Txt>
-          <Section s={n.s1} />
+          {!n.managed&&<Section s={n.s1} />}
+          {!n.managed&&<>
           <Txt s={15} w="700" style={{ marginTop: z(18) }}>2. Hình ảnh các loại rác thải phổ biến</Txt>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: z(14) }}>
             {WASTE_TYPES.map(([img, label], idx) => {
@@ -164,8 +168,9 @@ export function NewsDetail() {
               );
             })}
           </View>
-          <Section s={n.s3} ordered />
-          <Section s={n.s4} /><View style={{ gap: z(12), marginTop: z(24) }}><Btn title={saved ? 'Đã lưu · Bỏ lưu bài viết' : 'Lưu bài viết để đọc sau'} onPress={toggleSaved} h={46} s={14} /><Btn title="Bài viết khác" onPress={() => nav.go('news')} bg="#e1edd7" color={C.greenDeep} h={44} s={14} /></View>
+          </>}
+          {!n.managed&&<Section s={n.s3} ordered />}
+          {!n.managed&&<Section s={n.s4} />}<View style={{ gap: z(12), marginTop: z(24) }}><Btn title={saved ? 'Đã lưu · Bỏ lưu bài viết' : 'Lưu bài viết để đọc sau'} onPress={toggleSaved} h={46} s={14} /><Btn title="Bài viết khác" onPress={() => nav.go('news')} bg="#e1edd7" color={C.greenDeep} h={44} s={14} /></View>
         </View>
       </Scroll>
     </Screen>

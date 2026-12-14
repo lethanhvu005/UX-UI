@@ -3,6 +3,7 @@ import { ActivityIndicator, AppState, BackHandler, Platform, Text, TouchableOpac
 import { loadAppState, saveAppState } from './database';
 import { createProfile, mergeProfile, migrateEnvelope } from './data/state';
 import { GIFTS } from './data/content';
+import { getCatalogGift } from './services/catalog';
 import { checkIn, claimReward, redeem, saveScan } from './services/progress';
 import { syncServerAccount, serverAccountId, verifyPassword, recoverAccount, changeAccountPassword, setAccountPasscode, setVerifiedServerPasscode, verifyPasscode, publicAccount, normalizeEmail, validEmail, accountProvider, googleAccountId, createGoogleAccount } from './services/auth';
 import { signInWithGoogle, signOutGoogle } from './services/googleSignIn';
@@ -136,7 +137,7 @@ export function StoreProvider({ children }) {
     return result;
   }), [transaction]);
   const checkin = useCallback(() => transaction(s => checkIn(s)), [transaction]);
-  const redeemGift = useCallback(({ giftId, requestId }) => transaction(s => redeem(s, Object.values(GIFTS).flat().find(g => g.id === giftId), requestId)), [transaction]);
+  const redeemGift = useCallback(({ giftId, requestId }) => transaction(s => redeem(s, getCatalogGift(giftId), requestId)), [transaction]);
   const addPoints = useCallback((n, label) => {
     if (n > 0) return claimPoints({ id: `legacy-${Date.now()}-${Math.random()}`, points: n, label });
     return Promise.resolve({ ok: false, reason: 'Hãy đổi quà qua màn hình Phần thưởng.' });

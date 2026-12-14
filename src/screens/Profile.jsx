@@ -117,7 +117,8 @@ export function Settings() {
           {[[store.account?.provider === 'google' ? 'Bảo mật tài khoản Google' : 'Thay đổi mật khẩu', () => nav.go('changePassword')],
             ['Sửa thông tin cá nhân', () => nav.go('editProfile')],
             ['Lịch sử đăng nhập', () => nav.go('loginHistory')],
-            ['Thiết lập mật mã', () => nav.go('passcodeSettings')]].filter(([t]) => match(t)).map(([t, fn], i, arr) => (
+            ['Thiết lập mật mã', () => nav.go('passcodeSettings')],
+            ...(store.social?.status==='ready'?[['Quản trị GreenSteps', () => nav.go('admin')]]:[])].filter(([t]) => match(t)).map(([t, fn], i, arr) => (
             <Press key={t} label={t} onPress={fn} style={[st.linkRow, i < arr.length - 1 && { borderBottomWidth: 1, borderBottomColor: '#ddd' }]}>
               <Txt s={16} style={{ flex: 1 }}>{t}</Txt><Icon name="chevron-forward" size={20} />
             </Press>

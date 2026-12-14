@@ -8,6 +8,7 @@ import { recognizeScan, SCAN_BODY_LIMIT } from './scan.mjs';
 import { createSocialService, isPublicSocialRoute, SOCIAL_MEDIA_BODY_LIMIT } from './social.mjs';
 import { createCommunityService } from './community.mjs';
 import { createCollectionPointService } from './collectionPoints.mjs';
+import { createContentService } from './content.mjs';
 
 export const BODY_LIMIT = 128 * 1024;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -75,7 +76,7 @@ async function readJson(req, { limit = BODY_LIMIT, timeoutMs = 15000, signal, li
   });
 }
 
-export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleAndroidClientId = GOOGLE_CLIENTS.androidClientId || '', googleVerifier, googleTimeoutMs = 10000, social = null, socialDbPath, community = null, communityDbPath, collectionPoints = null, collectionPointsDbPath, collectionPointsAdminToken = '', socialLimitPerMinute = 240, socialAuthLimitPerMinute = 12 } = {}) {
+export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 30000, bodyTimeoutMs = 15000, allowedOrigins = [], limitPerMinute = 15, googleWebClientId = GOOGLE_CLIENTS.webClientId, googleIosClientId = GOOGLE_CLIENTS.iosClientId, googleAndroidClientId = GOOGLE_CLIENTS.androidClientId || '', googleVerifier, googleTimeoutMs = 10000, social = null, socialDbPath, community = null, communityDbPath, collectionPoints = null, collectionPointsDbPath, collectionPointsAdminToken = '', content = null, contentDbPath, adminBootstrapToken = '', socialLimitPerMinute = 240, socialAuthLimitPerMinute = 12 } = {}) {
   const verifyGoogle = googleVerifier || createGoogleVerifier({ webClientId: googleWebClientId, iosClientId: googleIosClientId, androidClientId: googleAndroidClientId, timeoutMs: googleTimeoutMs });
   const ownsSocial = !social && !!socialDbPath;
   const socialService = social || (ownsSocial ? createSocialService({ dbPath: socialDbPath }) : null);
@@ -83,6 +84,9 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
   const communityService = community || (ownsCommunity ? createCommunityService({ dbPath: communityDbPath }) : null);
   const ownsCollectionPoints = !collectionPoints && !!collectionPointsDbPath;
   const collectionPointService = collectionPoints || (ownsCollectionPoints ? createCollectionPointService({dbPath:collectionPointsDbPath,adminToken:collectionPointsAdminToken}) : null);
+  const ownsContent = !content && !!contentDbPath;
+  const contentService = content || (ownsContent ? createContentService({dbPath:contentDbPath}) : null);
+  const adminWindows=new Map();
   const communityActions = new Set(['posts', 'postedit', 'postdelete', 'comments', 'comment', 'commentlike', 'like', 'postimage']);
   const rateWindows = new Map();
   const socialWindows = new Map();
@@ -100,6 +104,67 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
       return res.end();
     }
     if (req.method === 'GET' && pathname === '/api/health') return send(res, 200, { ok: true, service: 'greensteps-gemini', version: '1.5.0', configured: !!apiKey.trim(), model, googleConfigured: googleConfigurationReady(googleWebClientId, googleIosClientId, googleAndroidClientId), googleAndroidConfigured: !!googleAndroidClientId && googleConfigurationReady(googleWebClientId, googleIosClientId, googleAndroidClientId), socialConfigured: !!socialService, communityConfigured: !!communityService }, origin);
+    if(req.method==='GET'&&pathname==='/api/catalog'){
+      if(!contentService)return send(res,503,{error:{code:'CONTENT_UNAVAILABLE',message:'Chưa có dữ liệu nội dung.'}},origin);
+      return send(res,200,contentService.publicCatalog(),origin);
+    }
+    if(pathname==='/api/admin'||pathname.startsWith('/api/admin/')){
+      try{
+        if(!socialService)throw new ApiError(503,'ADMIN_UNAVAILABLE','Chưa bật máy chủ tài khoản.');
+        const actor=socialService.authorize(req.headers.authorization);
+        const now=Date.now();
+        for(const [key,value] of adminWindows)if(value.until<=now)adminWindows.delete(key);
+        const existing=adminWindows.get(actor.id)||{until:now+60000,count:0};
+        if(existing.count>=120)throw new ApiError(429,'RATE_LIMITED','Quá nhiều yêu cầu quản trị.');
+        existing.count++;adminWindows.set(actor.id,existing);
+        if(req.method==='POST'&&pathname==='/api/admin/bootstrap'){
+          const body=await readJson(req,{limit:4096,timeoutMs:bodyTimeoutMs});
+          return send(res,200,socialService.adminBootstrap(actor,body?.setupToken,adminBootstrapToken),origin);
+        }
+        socialService.requireAdmin(actor);
+        const body=['POST','PUT'].includes(req.method)?await readJson(req,{limit:BODY_LIMIT,timeoutMs:bodyTimeoutMs}):undefined;
+        const command=pathname.slice('/api/admin/'.length);
+        if(req.method==='GET'&&command==='me')return send(res,200,{account:{id:actor.id,name:actor.name,role:actor.role}},origin);
+        if(req.method==='GET'&&command==='dashboard'){
+          return send(res,200,{...socialService.adminStats(),...(communityService?.adminStats()||{}),...(collectionPointService?.adminStats()||{}),...(contentService?.stats()||{}),scansNote:'Đây là số lượt nhận diện AI thành công qua máy chủ kể từ khi lưu thống kê; không phải số lượt người dùng xác nhận phân loại trên từng thiết bị.'},origin);
+        }
+        if(req.method==='GET'&&command==='users')return send(res,200,socialService.adminUsers(url.searchParams.get('q')||''),origin);
+        if(req.method==='POST'&&command==='user')return send(res,200,socialService.adminUpdateUser(actor,body),origin);
+        if(req.method==='GET'&&['posts','comments'].includes(command)){
+          if(!communityService)throw new ApiError(503,'COMMUNITY_UNAVAILABLE','Cộng đồng chưa bật.');
+          return send(res,200,communityService.adminList(command),origin);
+        }
+        if(req.method==='POST'&&command==='moderate'){
+          if(!communityService)throw new ApiError(503,'COMMUNITY_UNAVAILABLE','Cộng đồng chưa bật.');
+          return send(res,200,communityService.adminRemove(body?.kind,body?.id),origin);
+        }
+        if(command==='points'){
+          if(!collectionPointService)throw new ApiError(503,'COLLECTION_UNAVAILABLE','Điểm thu gom chưa bật.');
+          if(req.method==='GET')return send(res,200,collectionPointService.handle({method:'GET',pathname:'/api/collection-points'}),origin);
+          if(req.method==='POST'){
+            if(!['create','update','delete'].includes(body?.action))throw new ApiError(400,'INVALID_REQUEST','Thao tác không hợp lệ.');
+            const method=body.action==='create'?'POST':body.action==='update'?'PUT':'DELETE';
+            const id=body.action==='create'?'':String(body?.id||'');
+            const pathname='/api/collection-points'+(id?'/'+encodeURIComponent(id):'');
+            return send(res,200,collectionPointService.handle({method,pathname,body:body?.point,adminAuthorized:true}),origin);
+          }
+        }
+        if(command==='content'){
+          if(!contentService)throw new ApiError(503,'CONTENT_UNAVAILABLE','Nội dung chưa bật.');
+          if(req.method==='GET')return send(res,200,contentService.list(),origin);
+          if(req.method==='POST'){
+            if(body?.action==='create')return send(res,200,contentService.create(body?.item),origin);
+            if(body?.action==='update')return send(res,200,contentService.update(body?.id,body?.item),origin);
+            if(body?.action==='delete')return send(res,200,contentService.remove(body?.id),origin);
+            throw new ApiError(400,'INVALID_REQUEST','Thao tác nội dung không hợp lệ.');
+          }
+        }
+        throw new ApiError(404,'NOT_FOUND','Không tìm thấy chức năng quản trị.');
+      }catch(error){
+        const issue=error instanceof ApiError?error:new ApiError(500,'ADMIN_ERROR','Không hoàn tất được thao tác quản trị.');
+        return send(res,issue.status,{error:{code:issue.code,message:issue.message}},origin);
+      }
+    }
     if (pathname === '/api/collection-points' || pathname.startsWith('/api/collection-points/')) {
       if (!collectionPointService) return send(res,503,{error:{code:'COLLECTION_UNAVAILABLE',message:'Chưa bật dữ liệu điểm thu gom.'}},origin);
       if (!['GET','POST','PUT','DELETE'].includes(req.method)) return send(res,405,{error:{code:'INVALID_REQUEST',message:'Phương thức chưa được hỗ trợ.'}},origin);
@@ -176,6 +241,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
           : await generateReply(body, { apiKey, model, fetchImpl, timeoutMs, signal: abort.signal });
       if (abort.signal.aborted) return;
       if (pathname === '/api/auth/google' && socialService) reply = { ...reply, social: socialService.googleSession(reply.user, abort.signal) };
+      if(scanning && contentService) contentService.recordScan();
       send(res, 200, reply, origin);
     } catch (error) {
       const issue = error instanceof ApiError ? error : new ApiError(500, 'UPSTREAM_UNAVAILABLE', 'Máy chủ chưa xử lý được yêu cầu. Hãy thử lại.');
@@ -196,6 +262,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
   if (ownsSocial) server.once('close', () => socialService.close());
   if (ownsCommunity) server.once('close', () => communityService.close());
   if (ownsCollectionPoints) server.once('close', () => collectionPointService.close());
+  if (ownsContent) server.once('close',()=>contentService.close());
   return server;
 }
 
@@ -203,7 +270,7 @@ export async function startGateway({ env = process.env } = {}) {
   if (existsSync(path.join(root, '.env.local'))) process.loadEnvFile(path.join(root, '.env.local'));
   const port = Number(env.API_PORT || 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('API_PORT phải là số từ 1 đến 65535.');
-  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, googleAndroidClientId: env.GOOGLE_ANDROID_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || GOOGLE_CLIENTS.androidClientId || '', allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), socialDbPath: env.SOCIAL_DB_PATH || path.join(root, 'server', 'data', 'social.sqlite'), communityDbPath: env.COMMUNITY_DB_PATH || path.join(root, 'server', 'data', 'community.sqlite'), collectionPointsDbPath: env.COLLECTION_POINTS_DB_PATH || path.join(root,'server','data','collection_points.sqlite'), collectionPointsAdminToken:env.COLLECTION_POINTS_ADMIN_TOKEN || '' });
+  const server = createGateway({ apiKey: env.GEMINI_API_KEY ?? '', model: env.GEMINI_MODEL || DEFAULT_MODEL, googleWebClientId: env.GOOGLE_WEB_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || GOOGLE_CLIENTS.webClientId, googleIosClientId: env.GOOGLE_IOS_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENTS.iosClientId, googleAndroidClientId: env.GOOGLE_ANDROID_CLIENT_ID || env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || GOOGLE_CLIENTS.androidClientId || '', allowedOrigins: (env.API_ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), socialDbPath: env.SOCIAL_DB_PATH || path.join(root, 'server', 'data', 'social.sqlite'), communityDbPath: env.COMMUNITY_DB_PATH || path.join(root, 'server', 'data', 'community.sqlite'), collectionPointsDbPath: env.COLLECTION_POINTS_DB_PATH || path.join(root,'server','data','collection_points.sqlite'), collectionPointsAdminToken:env.COLLECTION_POINTS_ADMIN_TOKEN || '', contentDbPath:env.CONTENT_DB_PATH || path.join(root,'server','data','content.sqlite'), adminBootstrapToken:env.ADMIN_BOOTSTRAP_TOKEN || '' });
   try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, env.API_HOST || '0.0.0.0', resolve); }); }
   catch (error) { server.close(); throw error; }
   return { server, port, configured: !!env.GEMINI_API_KEY?.trim(), model: env.GEMINI_MODEL || DEFAULT_MODEL };

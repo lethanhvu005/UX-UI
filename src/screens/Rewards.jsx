@@ -5,6 +5,7 @@ import { C, z, shadow } from '../theme';
 import { Btn, Congrats, Icon, Img, Overlay, Press, Screen, Scroll, Txt, YellowText } from '../ui';
 import { useNav, useStore } from '../nav';
 import { CHECKIN, GIFTS } from '../data/content';
+import { useCatalog } from '../services/catalog';
 import { nextCheckin, filterHistory, earned } from '../services/progress';
 import { scheduleDailyReminder, cancelReminder } from '../services/notifications';
 
@@ -147,6 +148,7 @@ export function Gifts() {
   const nav = useNav();
   const store = useStore();
   const [tab, setTab] = useState(nav.route.params?.tab ?? 'recycle');
+  const catalog=useCatalog();
   const [dayGift, setDayGift] = useState(0);
   const [confirm, setConfirm] = useState(null);
   const [got, setGot] = useState(null);
@@ -225,7 +227,7 @@ export function Gifts() {
         </View>
         <Txt s={11} center style={{ marginTop: z(16) }}>🌱 Phân loại rác - Sống xanh mỗi ngày cùng GreenSteps ♻️</Txt>
         <View style={st.grid}>
-          {GIFTS[tab].map(g => (
+          {(catalog.rewards[tab]||[]).map(g => (
             <Press key={g.id} label={g.name} onPress={() => {setIssue('');setConfirm({...g,requestId:`redeem-${Date.now()}-${Math.random().toString(36).slice(2,8)}`});}} style={st.gift}>
               <Img name={g.img} style={{ width: z(146), height: z(72), borderRadius: z(8) }} />
               <Txt s={13} w="700" c={C.green} center style={{ marginTop: z(8) }}>{g.name}</Txt>

@@ -163,12 +163,15 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
       CREATE INDEX IF NOT EXISTS social_messages_pair ON social_messages(sender_id,recipient_id,seq);
       CREATE INDEX IF NOT EXISTS social_messages_recipient ON social_messages(recipient_id,sender_id,read_at,seq);
     `);
+    const columns=db.prepare('PRAGMA table_info(social_accounts)').all().map(c=>c.name);
+    if(!columns.includes('role')) db.exec("ALTER TABLE social_accounts ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','admin'))");
+    if(!columns.includes('blocked')) db.exec('ALTER TABLE social_accounts ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
   } catch (error) { db.close(); throw error; }
   let closed = false;
   const one = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
-  const ownAccount = row => ({ id: row.id, provider: row.provider, name: row.name, email: row.email, avatar: row.avatar, createdAt: iso(row.created_at) });
+  const ownAccount = row => ({ id: row.id, provider: row.provider, name: row.name, email: row.email, avatar: row.avatar, createdAt: iso(row.created_at), role: row.role || 'user', blocked: !!row.blocked });
   const peerAccount = row => ({ id: row.id, provider: row.provider, name: row.name, avatar: row.avatar });
   const pair = (a,b) => a < b ? [a,b] : [b,a];
   const friendship = (a,b) => {
@@ -251,6 +254,7 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     if (!match) fail(401, 'INVALID_SESSION', 'Đăng nhập lại để dùng tin nhắn.');
     const row = one('SELECT a.*,s.token_hash,s.expires_at FROM social_sessions s JOIN social_accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?', sha(match[1]), now());
     if (!row) fail(401, 'INVALID_SESSION', 'Phiên tin nhắn đã hết hạn. Vui lòng đăng nhập lại.');
+    if(row.blocked) fail(403,'ACCOUNT_BLOCKED','Tài khoản của bạn đã bị khóa.');
     return row;
   }
   function peerFor(actor, id) {
@@ -275,7 +279,7 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     const at = now(), id = randomId('usr');
     return atomic(() => {
       if (one("SELECT id FROM social_accounts WHERE provider='local' AND provider_key=?", email)) fail(409, 'EMAIL_EXISTS', 'Email này đã có tài khoản. Hãy đăng nhập bằng mật khẩu của tài khoản đó.');
-      run('INSERT INTO social_accounts VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, 'local', email, name, normalizeName(name), email, avatar, JSON.stringify(passwordRecord), JSON.stringify(recovery.verifier), at, at);
+      run('INSERT INTO social_accounts(id,provider,provider_key,name,search_name,email,avatar,password,recovery,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, 'local', email, name, normalizeName(name), email, avatar, JSON.stringify(passwordRecord), JSON.stringify(recovery.verifier), at, at);
       return { ...issueSession(accountRow(id)), ...(recovery.recoveryCode ? { recoveryCode: recovery.recoveryCode } : {}) };
     });
   }
@@ -287,6 +291,7 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     const valid = await verifySecret(account?.password ? JSON.parse(account.password) : DUMMY_PASSWORD, body.password);
     ensureActive(signal);
     if (!account || !valid || accountRow(account.id)?.password !== account.password) fail(401, 'INVALID_CREDENTIALS', 'Email hoặc mật khẩu chưa đúng.');
+    if(account.blocked) fail(403,'ACCOUNT_BLOCKED','Tài khoản của bạn đã bị khóa.');
     return issueSession(account);
   }
   async function recover(body, signal) {
@@ -411,16 +416,50 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
       let account = one("SELECT * FROM social_accounts WHERE provider='google' AND provider_key=?", identity.sub);
       if (!account) {
         const at = now(), id = randomId('usr');
-        run('INSERT INTO social_accounts VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, 'google', identity.sub, name, normalizeName(name), email, avatar, null, null, at, at);
+        run('INSERT INTO social_accounts(id,provider,provider_key,name,search_name,email,avatar,password,recovery,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, 'google', identity.sub, name, normalizeName(name), email, avatar, null, null, at, at);
         account = accountRow(id);
       } else {
         // Preserve edits, update only verified email; never merge by email.
         run('UPDATE social_accounts SET email=?,updated_at=? WHERE id=?', email, now(), account.id);
         account = accountRow(account.id);
       }
+      if(account.blocked) fail(403,'ACCOUNT_BLOCKED','Tài khoản của bạn đã bị khóa.');
       return issueSession(account);
     });
   }
+  function requireAdmin(actor) {
+    if(!actor||actor.role!=='admin'||actor.blocked)fail(403,'FORBIDDEN','Chỉ quản trị viên được thực hiện thao tác này.');
+  }
+  function adminBootstrap(actor,supplied,configured) {
+    if(one("SELECT 1 FROM social_accounts WHERE role='admin' LIMIT 1"))fail(409,'ALREADY_INITIALIZED','Hệ thống đã có quản trị viên.');
+    if(typeof configured!=='string'||configured.length<32)fail(503,'BOOTSTRAP_DISABLED','Chưa cấu hình khóa tạo quản trị viên.');
+    const a=Buffer.from(String(supplied||'')),b=Buffer.from(configured);
+    if(a.length!==b.length||!timingSafeEqual(a,b))fail(403,'FORBIDDEN','Khóa khởi tạo không hợp lệ.');
+    run("UPDATE social_accounts SET role='admin',updated_at=? WHERE id=?",now(),actor.id);
+    return {account:ownAccount(accountRow(actor.id))};
+  }
+  function adminUsers(search='') {
+    const q=typeof search==='string'?search.trim().slice(0,80):'';
+    return {users:all("SELECT id,name,email,provider,role,blocked,created_at FROM social_accounts WHERE (?='' OR search_name LIKE ? OR email LIKE ?) ORDER BY created_at DESC LIMIT 300",q,'%'+normalizeName(q)+'%','%'+q.toLowerCase()+'%').map(row=>({id:row.id,name:row.name,email:row.email,provider:row.provider,role:row.role,blocked:!!row.blocked,createdAt:iso(row.created_at)}))};
+  }
+  function adminUpdateUser(actor,body){
+    requireAdmin(actor);
+    if(!object(body)||typeof body.id!=='string'||!/^usr_[a-f0-9]{24}$/.test(body.id)||!accountRow(body.id))invalid();
+    const target=accountRow(body.id);
+    if(body.role!==undefined&&!['admin','user'].includes(body.role))invalid();
+    if(body.blocked!==undefined&&typeof body.blocked!=='boolean')invalid();
+    if(body.role===undefined&&body.blocked===undefined)invalid();
+    if(target.id===actor.id&&(body.blocked===true||body.role==='user'))fail(409,'LAST_ADMIN','Bạn không thể tự khóa hoặc hạ quyền tài khoản đang sử dụng.');
+    const nextRole=body.role??target.role, nextBlocked=body.blocked===undefined?!!target.blocked:body.blocked;
+    if(target.role==='admin'&&(nextRole!=='admin'||nextBlocked)){
+      const count=one("SELECT COUNT(*) n FROM social_accounts WHERE role='admin' AND blocked=0").n;
+      if(count<=1)fail(409,'LAST_ADMIN','Phải giữ ít nhất một quản trị viên hoạt động.');
+    }
+    run('UPDATE social_accounts SET role=?,blocked=?,updated_at=? WHERE id=?',nextRole,Number(nextBlocked),now(),target.id);
+    if(nextBlocked)run('DELETE FROM social_sessions WHERE account_id=?',target.id);
+    return {account:ownAccount(accountRow(target.id))};
+  }
+  function adminStats(){return {users:one('SELECT COUNT(*) n FROM social_accounts').n,blockedUsers:one('SELECT COUNT(*) n FROM social_accounts WHERE blocked=1').n,admins:one("SELECT COUNT(*) n FROM social_accounts WHERE role='admin'").n};}
   function publicAvatarImage(query) {
     const id=query.get('id');
     if(typeof id!=='string'||!/^avatar_[a-f0-9]{24}$/.test(id))invalid();
@@ -458,5 +497,5 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     if (method === 'GET' && action === 'media') return downloadMedia(actor, query);
     fail(404, 'NOT_FOUND', 'Đường dẫn tin nhắn không tồn tại.');
   }
-  return { handle, authorize, googleSession, close: () => { if (!closed) { closed = true; db.close(); } }, dbPath };
+  return { handle, authorize, googleSession, requireAdmin, adminBootstrap, adminUsers, adminUpdateUser, adminStats, close: () => { if (!closed) { closed = true; db.close(); } }, dbPath };
 }

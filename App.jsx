@@ -14,6 +14,7 @@ import { Stats } from './src/screens/Stats';
 import { Activity, ActivityList, Favorites } from './src/screens/Activity';
 import { News, NewsDetail, SavedArticles } from './src/screens/News';
 import { MapScreen } from './src/screens/MapScreen';
+import { AdminScreen } from './src/screens/Admin';
 import { Camera, ScanIntro, ScanResult } from './src/screens/Scan';
 import { Handbook, HandbookAll, HandbookItem, HandbookList, WasteGroup } from './src/screens/Handbook';
 import { Convert, Gifts, History, Rewards } from './src/screens/Rewards';
@@ -61,6 +62,7 @@ const ROUTES = {
   history: History,
   profile: Profile,
   settings: Settings,
+  admin: AdminScreen,
   editProfile: EditProfile,
   achievements: Achievements,
   notifications: Notifications,

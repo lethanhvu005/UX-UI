@@ -217,3 +217,8 @@ Các API được kiểm tra với package SDK 58 cài trong dự án và tài l
 - Hướng dẫn xử lý pin dùng để sửa việc xếp pin vào rác thường: https://www.epa.gov/recycle/used-household-batteries
 
 File thiết kế gốc: https://www.figma.com/design/qGgIvQeWcGFJmeuu7lo1HQ/UX-UI?node-id=481-7227
+
+
+## Quản trị GreenSteps
+
+Hệ thống có vai trò `admin/user`, Dashboard, khóa tài khoản, kiểm duyệt Cộng đồng, quản lý điểm thu gom và danh mục tin tức/sổ tay/quà tặng qua SQLite. Không có mật khẩu Admin mặc định; tạo quản trị viên đầu tiên bằng khóa môi trường phía máy chủ. Xem [hướng dẫn Admin](docs/ADMIN.md), thử `npm run test:admin`. Số lượt quét trên Dashboard là lượt AI nhận diện thành công qua API, không phải số lượt phân loại xác nhận đã đồng bộ.
