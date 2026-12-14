@@ -4,6 +4,9 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, S
 import { Btn, Icon, Press, Screen, Txt } from '../ui';
 import { C } from '../theme';
 import { useNav, useStore } from '../nav';
+import { MapPointPicker } from '../components/MapPointPicker';
+import { RecyclingMap } from '../components/RecyclingMap';
+import { DEFAULT_VIEW } from '../services/mapMath';
 
 const SECTIONS=[
   ['dashboard','Tổng quan','stats-chart-outline'],
@@ -55,6 +58,7 @@ export function AdminScreen(){
   const [setupToken,setSetupToken]=useState('');
   const [setupStatus,setSetupStatus]=useState(null),[setupChecking,setSetupChecking]=useState(false),[setupError,setSetupError]=useState('');
   const [editingPoint,setEditingPoint]=useState(null),[pointForm,setPointForm]=useState(EMPTY_POINT);
+  const [pickingPoint,setPickingPoint]=useState(false),[pointCamera,setPointCamera]=useState(DEFAULT_VIEW);
   const [editingContent,setEditingContent]=useState(null),[contentForm,setContentForm]=useState(EMPTY_CONTENT);
   const reload=()=>setRefresh(v=>v+1);
   const act=async(method,payload,then)=>{
@@ -92,14 +96,28 @@ export function AdminScreen(){
   const visiblePoints=points.filter(point=>pointFilter==='all'||(pointFilter==='verified'?!!point.verified:!point.verified));
   const visibleContent=content.filter(item=>contentFilter==='all'||(contentFilter==='published'?!!item.published:contentFilter==='hidden'?!item.published:item.kind===contentFilter));
   const stats=tab==='dashboard'?adminDashboardStats(data):[];
-  const openPoint=p=>{setError('');setEditingPoint(p?.id||'new');setPointForm(p?{name:p.name,addr:p.addr,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),kind:p.kind,materials:(p.materialIds||[]).join(','),note:p.note||'',hours:p.hours||'',verified:!!p.verified}:EMPTY_POINT);};
+  const openPoint=p=>{
+    setError('');setPickingPoint(false);setEditingPoint(p?.id||'new');
+    setPointForm(p?{name:p.name,addr:p.addr,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),kind:p.kind,materials:(p.materialIds||[]).join(','),note:p.note||'',hours:p.hours||'',verified:!!p.verified}:EMPTY_POINT);
+    setPointCamera(p?.coords?{...p.coords,zoom:16}:DEFAULT_VIEW);
+  };
+  const openMapPicker=()=>{
+    const lat=Number(String(pointForm.latitude).replace(',','.')),lng=Number(String(pointForm.longitude).replace(',','.'));
+    const entered=pointForm.latitude.trim()&&pointForm.longitude.trim()&&Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=-90&&lat<=90&&lng>=-180&&lng<=180;
+    setPointCamera(entered?{latitude:lat,longitude:lng,zoom:16}:DEFAULT_VIEW);
+    setError('');setPickingPoint(true);
+  };
+  const confirmPickedPoint=coords=>{
+    setPointForm(previous=>({...previous,latitude:String(coords.latitude),longitude:String(coords.longitude)}));
+    setPointCamera({...coords,zoom:16});setPickingPoint(false);setError('');
+  };
   const savePoint=()=>{if(!pointForm.name.trim()||!pointForm.addr.trim()||!pointForm.latitude.trim()||!pointForm.longitude.trim()){setError('Vui lòng điền tên, địa chỉ và tọa độ điểm thu gom.');return;}const lat=Number(pointForm.latitude),lng=Number(pointForm.longitude);if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat<-90||lat>90||lng<-180||lng>180){setError('Tọa độ không hợp lệ. Vĩ độ từ -90 đến 90, kinh độ từ -180 đến 180.');return;}const payload={name:pointForm.name,addr:pointForm.addr,latitude:Number(pointForm.latitude),longitude:Number(pointForm.longitude),kind:pointForm.kind,materialIds:pointForm.materials.split(',').map(x=>x.trim()).filter(Boolean),note:pointForm.note,hours:pointForm.hours,verified:pointForm.verified,sample:false};act('points',{action:editingPoint==='new'?'create':'update',...(editingPoint==='new'?{}:{id:editingPoint}),point:payload},()=>setEditingPoint(null));};
   const openContent=item=>{setError('');setEditingContent(item?.id||'new');setContentForm(item?{kind:item.kind,title:item.title,description:item.description,image:item.image||'',cost:String(item.cost||80),category:item.category,published:item.published}:EMPTY_CONTENT);};
   const saveContent=()=>{if(!contentForm.title.trim()||!contentForm.description.trim()){setError('Vui lòng nhập tiêu đề và nội dung.');return;}return act('content',{action:editingContent==='new'?'create':'update',...(editingContent==='new'?{}:{id:editingContent}),item:{...contentForm,cost:Number(contentForm.cost)}},()=>setEditingContent(null));};
   const confirmAction=(key,text,run)=>confirm===key
     ? <View style={styles.confirm}><Txt s={12} c="#a1322e">{text}</Txt><View style={styles.actions}><Action label="Hủy" onPress={()=>setConfirm('')}/><Action label="Xác nhận" danger disabled={busy} onPress={run}/></View></View>
     : null;
-  const goTab=key=>{setTab(key);setMenuOpen(false);setConfirm('');setEditingPoint(null);setEditingContent(null);setError('');};
+  const goTab=key=>{setTab(key);setMenuOpen(false);setConfirm('');setEditingPoint(null);setPickingPoint(false);setEditingContent(null);setError('');};
   const selectedSection=SECTIONS.find(([key])=>key===tab)||SECTIONS[0];
   return <Screen nav={false} bg="#f7faf6" topBg="#f7faf6">
     <View style={styles.header}>
@@ -237,18 +255,34 @@ export function AdminScreen(){
       <Modal visible={!!editingPoint&&tab==='points'&&role==='admin'} animationType="slide" transparent onRequestClose={()=>setEditingPoint(null)}>
         <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
+            {pickingPoint?
+              <View style={styles.mapPickerWrap}>
+                <MapPointPicker title="Chọn điểm thu gom trên bản đồ" viewport={pointCamera} onClose={()=>setPickingPoint(false)} onConfirm={confirmPickedPoint} confirmTitle="Xác nhận vị trí này"/>
+              </View>
+            :<>
             <View style={styles.modalHeader}>
               <View style={{flex:1}}><Txt s={11} w="700" c="#8a9b8a">ĐIỂM THU GOM</Txt><Txt s={19} w="800" c="#1e472d">{editingPoint==='new'?'Thêm địa điểm':'Chỉnh sửa địa điểm'}</Txt></View>
               <Press label="Đóng biểu mẫu" onPress={()=>setEditingPoint(null)} style={styles.modalClose}><Icon name="close" size={22} color="#54705b"/></Press>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalBody}>
               {!!error&&<View style={styles.warning}><Txt s={12} c="#ab2c2c">{error}</Txt></View>}
-              {[['Tên địa điểm','name'],['Địa chỉ','addr'],['Vĩ độ','latitude'],['Kinh độ','longitude'],['Ghi chú','note'],['Giờ hoạt động','hours']].map(([label,key])=><Field key={key} label={label} value={pointForm[key]} numeric={key==='latitude'||key==='longitude'} onChangeText={value=>setPointForm(x=>({...x,[key]:value}))}/>)}
+              <View style={styles.mapSelectBlock}>
+                <View style={styles.mapSelectHeader}><Icon name="map-outline" size={19} color="#2d7643"/><View style={{flex:1}}><Txt s={14} w="800" c="#254b33">Vị trí trên bản đồ</Txt><Txt s={11} c="#697e6e">Xem trước điểm đã chọn. Nhấn nút bên dưới để chọn trên bản đồ.</Txt></View></View>
+                <View pointerEvents="none"><RecyclingMap key={editingPoint||'new'} viewport={pointCamera} style={styles.mapPreview}/></View>
+                <View style={styles.locationRow}><Icon name="location" color="#2d7643" size={17}/><Txt s={12} c="#365e40" style={{flex:1}}>{pointForm.latitude.trim()&&pointForm.longitude.trim()?pointForm.latitude+', '+pointForm.longitude:'Chưa chọn tọa độ'}</Txt></View>
+                <Action primary label="Chọn vị trí trên bản đồ" onPress={openMapPicker}/>
+              </View>
+              <Field label="Tên địa điểm" value={pointForm.name} onChangeText={value=>setPointForm(x=>({...x,name:value}))}/>
+              <Field label="Địa chỉ" value={pointForm.addr} onChangeText={value=>setPointForm(x=>({...x,addr:value}))}/>
+              <View style={styles.coordinateRow}><View style={{flex:1}}><Field label="Vĩ độ" value={pointForm.latitude} onChangeText={value=>setPointForm(x=>({...x,latitude:value}))} numeric/></View><View style={{flex:1}}><Field label="Kinh độ" value={pointForm.longitude} onChangeText={value=>setPointForm(x=>({...x,longitude:value}))} numeric/></View></View>
+              <Field label="Ghi chú" value={pointForm.note} onChangeText={value=>setPointForm(x=>({...x,note:value}))}/>
+              <Field label="Giờ hoạt động" value={pointForm.hours} onChangeText={value=>setPointForm(x=>({...x,hours:value}))}/>
               <Txt s={12} w="700" c="#2d623b">Loại địa điểm</Txt><View style={styles.filterRow}>{KINDS.map(([id,label])=><Press key={id} label={label} onPress={()=>setPointForm(x=>({...x,kind:id}))} style={[styles.filterChip,pointForm.kind===id&&styles.filterChipActive]}><Txt s={11} c={pointForm.kind===id?'#fff':'#52745d'}>{label}</Txt></Press>)}</View>
               <Field label="Loại rác (phân cách bằng dấu phẩy)" value={pointForm.materials} onChangeText={value=>setPointForm(x=>({...x,materials:value}))} placeholder={MATERIALS.join(', ')}/>
               <Press label="Đổi trạng thái xác minh" onPress={()=>setPointForm(x=>({...x,verified:!x.verified}))} style={styles.toggleCard}><Icon name={pointForm.verified?'checkbox':'square-outline'} size={24} color="#287541"/><View style={{flex:1}}><Txt s={13} w="700" c="#275139">Đã xác minh địa điểm</Txt><Txt s={11} c="#708475">Chỉ bật khi thông tin đã được kiểm chứng thực tế.</Txt></View></Press>
             </ScrollView>
             <View style={styles.modalFooter}><Action label="Hủy" onPress={()=>setEditingPoint(null)}/><Action primary label={busy?'Đang lưu…':'Lưu địa điểm'} disabled={busy} onPress={savePoint}/></View>
+            </>}
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -275,6 +309,12 @@ export function AdminScreen(){
   </Screen>;
 }
 const styles=StyleSheet.create({
+  mapPickerWrap:{paddingHorizontal:10,paddingVertical:14,alignItems:'center'},
+  mapSelectBlock:{backgroundColor:'#f3f8f1',borderColor:'#dce9d9',borderWidth:1,padding:12,borderRadius:16,gap:10,marginBottom:15},
+  mapSelectHeader:{flexDirection:'row',alignItems:'center',gap:9},
+  mapPreview:{height:175,borderRadius:12,overflow:'hidden'},
+  locationRow:{flexDirection:'row',gap:7,alignItems:'center',paddingVertical:4},
+  coordinateRow:{flexDirection:'row',gap:10},
   navArea:{backgroundColor:'#fff',borderBottomWidth:1,borderBottomColor:'#e7efe7',paddingHorizontal:16,paddingVertical:11},
   sectionPicker:{minHeight:56,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:12,borderWidth:1,borderColor:'#e0eadd',borderRadius:15,backgroundColor:'#f7faf6'},
   pickerIcon:{width:38,height:38,borderRadius:12,backgroundColor:'#e5f1e6',alignItems:'center',justifyContent:'center'},

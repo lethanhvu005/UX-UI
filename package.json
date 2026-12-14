@@ -21,7 +21,7 @@
     "test:syntax": "node scripts/check-source.cjs",
     "test:games": "node scripts/test-games-bot.mjs",
     "test:auth": "node scripts/test-auth.mjs",
-    "test": "npm run test:syntax && npm run test:native-imports && npm run test:db && npm run test:logic && npm run test:games && npm run test:auth && npm run test:google-client && npm run test:map && npm run test:map-interaction && npm run test:sample-bins && npm run test:demo-users && npm run test:clusters && npm run test:gemini-client && npm run test:gateway && npm run test:google-server && npm run test:scan-client && npm run test:scan-server && npm run test:social-server && npm run test:friends && npm run test:community-server && npm run test:comment-replies && npm run test:collection-points && npm run test:admin && npm run test:admin-data && npm run test:social-client && npm run test:chat-polling",
+    "test": "npm run test:syntax && npm run test:native-imports && npm run test:db && npm run test:logic && npm run test:games && npm run test:auth && npm run test:google-client && npm run test:map && npm run test:map-interaction && npm run test:sample-bins && npm run test:demo-users && npm run test:clusters && npm run test:gemini-client && npm run test:gateway && npm run test:google-server && npm run test:scan-client && npm run test:scan-server && npm run test:social-server && npm run test:friends && npm run test:community-server && npm run test:comment-replies && npm run test:collection-points && npm run test:admin && npm run test:admin-data && npm run test:map-admin-permissions && npm run test:social-client && npm run test:chat-polling",
     "dev:web": "node scripts/start-dev.cjs --web",
     "test:native-imports": "node scripts/test-native-imports.cjs",
     "api": "node server/index.mjs",
@@ -47,7 +47,8 @@
     "test:comment-replies": "node --test scripts/test-comment-replies.mjs",
     "test:friends": "node --test scripts/test-friends.mjs",
     "test:admin": "node --test scripts/test-admin.mjs",
-    "test:admin-data": "node --test scripts/test-admin-data.mjs"
+    "test:admin-data": "node --test scripts/test-admin-data.mjs",
+    "test:map-admin-permissions": "node --test scripts/test-map-admin-permissions.mjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
