@@ -9,7 +9,7 @@ let source = await readFile(new URL('../src/services/wasteRecognition.js', impor
 source = source
   .replace("import Constants from 'expo-constants';", "const Constants = {expoConfig:{hostUri:'192.168.1.10:8081'}};")
   .replace("import { Platform } from 'react-native';", "const Platform = {OS:'ios'};");
-for (const file of ['gemini.js', 'scanImage.js', 'trainedWasteModel.js']) {
+for (const file of ['gemini.js', 'scanImage.js', 'trainedWasteModel.js', 'itemName.js']) {
   source = source.replace(`'./${file}'`, JSON.stringify(new URL(`../src/services/${file}`, import.meta.url).href));
 }
 const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
