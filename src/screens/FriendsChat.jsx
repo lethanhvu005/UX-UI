@@ -14,6 +14,22 @@ import { createMessageCursor, mergeChatMessages, mergeFetchedMessages, pollMessa
 const localId = () => `message-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 const avatarFor = peer => peer?.avatar || 'av_nonla_big';
 const messagePreview = message => !message ? 'Bắt đầu cuộc trò chuyện' : message.type === 'image' ? 'Ảnh đính kèm' : message.type === 'audio' ? 'Tin nhắn thoại' : message.type === 'post' ? 'Bài viết được chia sẻ' : message.text;
+const threadTime = value => {
+  if(!value)return '';
+  const date=new Date(value);
+  if(!Number.isFinite(date.getTime()))return '';
+  const today=new Date();
+  if(date.toDateString()===today.toDateString())return date.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+  const yesterday=new Date(today);yesterday.setDate(today.getDate()-1);
+  if(date.toDateString()===yesterday.toDateString())return 'Hôm qua';
+  return date.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'});
+};
+function OnlineAvatar({peer,size=55,border='#fff'}) {
+  return <View style={{position:'relative',width:z(size),height:z(size)}}>
+    <Img name={avatarFor(peer)} style={{width:z(size),height:z(size),borderRadius:z(size/2)}}/>
+    {peer?.online===true&&<View accessibilityLabel="Đang hoạt động" style={{position:'absolute',right:0,bottom:0,width:z(size>=50?15:12),height:z(size>=50?15:12),borderRadius:z(9),backgroundColor:'#29b85b',borderWidth:z(2.5),borderColor:border}}/>}
+  </View>;
+}
 const timeLabel = value => {
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -46,7 +62,7 @@ export function RegisteredMessages() {
   const api=useRef(social);api.current=social;
   const active=useForeground();
   const [query,setQuery]=useState(''),[results,setResults]=useState([]),[friends,setFriends]=useState([]),[incoming,setIncoming]=useState([]),[outgoing,setOutgoing]=useState([]),[threads,setThreads]=useState([]);
-  const [loading,setLoading]=useState(false),[working,setWorking]=useState(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+  const [loading,setLoading]=useState(false),[working,setWorking]=useState(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[inboxTab,setInboxTab]=useState('chats');
   const reload=()=>setRefresh(n=>n+1);
   useEffect(()=>{
     if(!active||social.status!=='ready')return;
@@ -80,39 +96,76 @@ export function RegisteredMessages() {
     catch(e){setError(cleanError(e));}
     finally{setWorking(null);}
   };
-  const open=peer=>nav.go('chat',{channel:'online',recipientId:peer.id,name:peer.name,avatar:peer.avatar});
+  const open=peer=>nav.go('chat',{channel:'online',recipientId:peer.id,name:peer.name,avatar:peer.avatar,online:peer.online===true});
   const accepted=new Set(friends.map(p=>p.id));
   const requestIds=new Set([...incoming,...outgoing].map(p=>p.id));
   const searchable=results.filter(p=>!accepted.has(p.id)&&!requestIds.has(p.id));
   const filteredFriends=friends.filter(p=>matchName(p.name,query));
   const friendThreads=threads.filter(t=>accepted.has(t.peer.id));
   const threadByPeer=new Map(friendThreads.map(t=>[t.peer.id,t]));
+  const sortedFriends=[...filteredFriends].sort((a,b)=>{
+    const left=threadByPeer.get(a.id)?.lastMessage?.seq||0,right=threadByPeer.get(b.id)?.lastMessage?.seq||0;
+    return right-left||(Number(b.online===true)-Number(a.online===true))||a.name.localeCompare(b.name,'vi');
+  });
+  const onlineFriends=friends.filter(p=>p.online===true);
   const row=(p,action,label,disabled=false)=> <View key={p.id} style={{flexDirection:'row',alignItems:'center',paddingHorizontal:z(18),paddingVertical:z(10),gap:z(8)}}>
-    <View style={{position:'relative'}}><Img name={avatarFor(p)} style={st.avatar}/>{p.online&&<View accessibilityLabel="Đang hoạt động" style={{position:'absolute',right:0,bottom:0,width:z(13),height:z(13),borderRadius:z(7),backgroundColor:'#20b65a',borderWidth:2,borderColor:'#fff'}}/>}</View>
+    <OnlineAvatar peer={p} size={49}/>
     <View style={{flex:1}}><Txt s={14} w="600">{p.name}</Txt><Txt s={11} c="#718174">{p.online?'Đang hoạt động':'Ngoại tuyến'}</Txt></View>
     <Press label={label+' '+p.name} disabled={!!working||disabled} onPress={()=>act(p.id,action)} style={{backgroundColor:'#e5f2df',paddingHorizontal:z(12),paddingVertical:z(9),borderRadius:z(12)}}><Txt s={12} w="700" c={C.greenDeep}>{working===p.id?'…':label}</Txt></Press>
   </View>;
-  return <Screen nav={false}>
-    <WhiteHeader title="Bạn bè" size={28}/>
-    <View style={st.search}><Icon name="search-outline" size={20} color={C.green}/><TextInput accessibilityLabel="Tìm người dùng theo tên" value={query} onChangeText={setQuery} placeholder="Tìm người dùng theo tên…" placeholderTextColor="#879787" style={st.searchInput} autoCapitalize="none"/>{!!query&&<Press label="Xóa tìm kiếm" onPress={()=>setQuery('')}><Icon name="close-circle" size={20} color="#7c8d7c"/></Press>}</View>
+  return <Screen nav={false} bg="#ffffff" topBg="#ffffff">
+    <View style={st.inboxHeading}>
+      <View style={st.inboxHeadingIcon}><Icon name="chatbubbles" size={22} color="#fff"/></View>
+      <View style={{flex:1}}><Txt s={26} w="800" c="#203d2c">Tin nhắn</Txt><Txt s={11} c="#7e9182">Kết nối cùng bạn bè GreenSteps</Txt></View>
+      <Press label="Làm mới tin nhắn" onPress={reload} style={st.headerRefresh}><Icon name="refresh-outline" size={21} color="#347b4a"/></Press>
+    </View>
+    <View style={st.search}><Icon name="search-outline" size={20} color="#779481"/><TextInput accessibilityLabel="Tìm bạn bè và tài khoản" value={query} onChangeText={setQuery} placeholder="Tìm kiếm bạn bè…" placeholderTextColor="#93a298" style={st.searchInput} autoCapitalize="none"/>{!!query&&<Press label="Xóa tìm kiếm" onPress={()=>setQuery('')}><Icon name="close-circle" size={20} color="#819383"/></Press>}</View>
     <ConnectionNotice social={social} onRetry={reload}/>
     {!!error&&<Txt s={12} c="#b02b36" style={{marginHorizontal:z(18),marginVertical:z(9)}}>{error}</Txt>}
-    <ScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:z(40)}}>
-      {incoming.length>0&&<><View style={st.sectionHead}><Txt s={16} w="700">Lời mời kết bạn ({incoming.length})</Txt></View>{incoming.map(p=><View key={p.id}>{row(p,'accept','Đồng ý')}<Press label={'Từ chối '+p.name} onPress={()=>act(p.id,'decline')} disabled={!!working} style={{alignSelf:'flex-end',marginRight:z(20),marginBottom:z(8)}}><Txt s={12} c="#9b3d30">Từ chối</Txt></Press></View>)}</>}
-      {outgoing.length>0&&<><View style={st.sectionHead}><Txt s={16} w="700">Đang chờ đồng ý</Txt></View>{outgoing.map(p=>row(p,'cancel','Hủy lời mời'))}</>}
-      <View style={st.sectionHead}><Txt s={16} w="700">Bạn bè ({friends.length})</Txt><Press label="Làm mới" onPress={reload}><Icon name="refresh" size={20} color={C.green}/></Press></View>
-      {filteredFriends.map(p=><PeerRow key={p.id} peer={p} preview={threadByPeer.get(p.id)?messagePreview(threadByPeer.get(p.id).lastMessage):'Nhấn để trò chuyện'} unread={threadByPeer.get(p.id)?.unreadCount||0} onPress={()=>open(p)}/>)}
-      {filteredFriends.length===0&&<Txt s={12} c="#7b8b7b" style={st.empty}>Chưa có bạn bè phù hợp. Tìm tên để gửi lời mời kết bạn.</Txt>}
-      {!!query.trim()&&<><View style={st.sectionHead}><Txt s={16} w="700">Kết quả tìm kiếm</Txt>{loading&&<ActivityIndicator size="small" color={C.green}/>}</View>{searchable.map(p=>p.friendStatus==='received'?row(p,'accept','Đồng ý'):p.friendStatus==='sent'?row(p,'cancel','Hủy lời mời'):row(p,'send','Kết bạn'))}{!loading&&searchable.length===0&&<Txt s={12} c="#7b8b7b" style={st.empty}>Không có kết quả mới.</Txt>}</>}
+    <ScrollView style={{flex:1,minHeight:0}} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:z(45)}}>
+      {!query.trim()&&<>
+        {onlineFriends.length>0&&<View style={st.activeSection}>
+          <View style={st.sectionTop}><Txt s={15} w="800" c="#274632">Đang hoạt động</Txt><Txt s={11} c="#74927d">{onlineFriends.length} người online</Txt></View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.onlineRow}>
+            {onlineFriends.map(p=><Press key={p.id} label={'Nhắn tin với '+p.name} onPress={()=>open(p)} style={st.activePerson}>
+              <OnlineAvatar peer={p} size={59}/>
+              <Txt s={11} w="600" c="#365341" numberOfLines={1} style={{textAlign:'center',marginTop:z(7)}}>{p.name}</Txt>
+            </Press>)}
+          </ScrollView>
+        </View>}
+        <View style={st.inboxTabs}>
+          {[['chats','Đoạn chat','chatbubble-ellipses-outline'],['friends','Bạn bè','people-outline']].map(([key,title,icon])=><Press key={key} label={title} accessibilityState={{selected:inboxTab===key}} onPress={()=>setInboxTab(key)} style={[st.inboxTab,inboxTab===key&&st.inboxTabActive]}><Icon name={icon} size={17} color={inboxTab===key?'#fff':'#6c876e'}/><Txt s={13} w="700" c={inboxTab===key?'#fff':'#53705b'}>{title}</Txt></Press>)}
+        </View>
+      </>}
+      {incoming.length>0&&<View style={st.requestBox}>
+        <View style={st.sectionTop}><Txt s={14} w="800" c="#2d5438">Lời mời kết bạn</Txt><View style={st.requestCount}><Txt s={11} w="800" c="#fff">{incoming.length}</Txt></View></View>
+        {incoming.map(p=><View key={p.id}>{row(p,'accept','Đồng ý')}<Press label={'Từ chối '+p.name} onPress={()=>act(p.id,'decline')} disabled={!!working} style={{alignSelf:'flex-end',marginRight:z(20),marginBottom:z(8)}}><Txt s={12} c="#9b3d30">Từ chối</Txt></Press></View>)}
+      </View>}
+      {outgoing.length>0&&<View style={st.requestBox}>
+        <View style={st.sectionTop}><Txt s={14} w="800" c="#2d5438">Lời mời đã gửi</Txt></View>
+        {outgoing.map(p=>row(p,'cancel','Hủy lời mời'))}
+      </View>}
+      <View style={st.sectionTop}><Txt s={17} w="800" c="#243f2d">{query.trim()?'Bạn bè phù hợp':inboxTab==='friends'?'Danh sách bạn bè':'Đoạn chat gần đây'}</Txt><Txt s={11} c="#829285">{filteredFriends.length} người</Txt></View>
+      {(query.trim()||inboxTab==='friends'?filteredFriends:sortedFriends).map(p=><PeerRow key={p.id} peer={p} lastMessage={threadByPeer.get(p.id)?.lastMessage} preview={threadByPeer.get(p.id)?messagePreview(threadByPeer.get(p.id).lastMessage):'Nhấn để bắt đầu trò chuyện'} unread={threadByPeer.get(p.id)?.unreadCount||0} onPress={()=>open(p)}/>)}
+      {filteredFriends.length===0&&<View style={st.emptyInbox}><Icon name="chatbubble-ellipses-outline" size={33} color="#89b195"/><Txt s={14} w="700" c="#42654d">{query.trim()?'Không tìm thấy bạn bè phù hợp':'Chưa có bạn bè để trò chuyện'}</Txt><Txt s={12} c="#8c9c90" center>Hãy tìm người dùng bên dưới để kết bạn.</Txt></View>}
+      {!!query.trim()&&<><View style={st.sectionTop}><Txt s={16} w="800" c="#244731">Tìm tài khoản</Txt>{loading&&<ActivityIndicator size="small" color={C.green}/>}</View>{searchable.map(p=>p.friendStatus==='received'?row(p,'accept','Đồng ý'):p.friendStatus==='sent'?row(p,'cancel','Hủy lời mời'):row(p,'send','Kết bạn'))}{!loading&&searchable.length===0&&<Txt s={12} c="#7b8b7b" style={st.empty}>Không có kết quả mới.</Txt>}</>}
     </ScrollView>
   </Screen>;
 }
 
-function PeerRow({peer,preview,unread=0,onPress}) {
+function PeerRow({peer,preview,lastMessage,unread=0,onPress}) {
   return <Press label={`Nhắn tin với ${peer.name}`} onPress={onPress} style={st.peer}>
-    <View style={{position:'relative'}}><Img name={avatarFor(peer)} style={st.avatar}/>{peer.online&&<View accessibilityLabel="Đang hoạt động" style={{position:'absolute',right:0,bottom:0,width:z(13),height:z(13),borderRadius:z(7),backgroundColor:'#20b65a',borderWidth:2,borderColor:'#fff'}}/>}</View>
-    <View style={{flex:1,marginLeft:z(13)}}><Txt s={15} w="600">{peer.name}</Txt><Txt s={12} c="#778776" style={{marginTop:z(6)}}>{peer.online?'Đang hoạt động · ':''}{preview}</Txt></View>
-    {unread>0?<View style={st.unread}><Txt s={11} w="700" c="#fff">{unread>99?'99+':unread}</Txt></View>:<Icon name="chevron-forward" size={18} color="#879787"/>}
+    <OnlineAvatar peer={peer} size={56}/>
+    <View style={{flex:1,marginLeft:z(12),gap:z(6)}}>
+      <View style={{flexDirection:'row',alignItems:'center',gap:z(8)}}>
+        <Txt s={15} w={unread>0?'800':'700'} c="#294634" numberOfLines={1} style={{flex:1}}>{peer.name}</Txt>
+        {!!lastMessage?.createdAt&&<Txt s={10} w={unread>0?'700':'400'} c={unread>0?'#35784a':'#97a49a'}>{threadTime(lastMessage.createdAt)}</Txt>}
+      </View>
+      <View style={{flexDirection:'row',alignItems:'center',gap:z(8)}}>
+        <Txt s={12} w={unread>0?'700':'400'} c={unread>0?'#3d6450':'#819083'} numberOfLines={1} style={{flex:1}}>{peer.online===true&&!lastMessage?'Đang hoạt động':preview}</Txt>
+        {unread>0?<View style={st.unread}><Txt s={10} w="800" c="#fff">{unread>99?'99+':unread}</Txt></View>:null}
+      </View>
+    </View>
   </Press>;
 }
 
@@ -124,6 +177,7 @@ export function RegisteredChat() {
   const scope = social.scopeKey || ''; const localAccount = store.account?.id;
   const cached = scope ? store.socialChats?.[scope]?.[peerId] : null;
   const [peer, setPeer] = useState(cached?.peer || { id: peerId, name: nav.route.params?.name || 'Bạn bè', avatar: nav.route.params?.avatar });
+  const [peerOnline,setPeerOnline]=useState(nav.route.params?.online===true);
   const [messages, setMessages] = useState(Array.isArray(cached?.messages) ? cached.messages : []);
   const [outbox, setOutbox] = useState(Array.isArray(cached?.outbox) ? cached.outbox.map(message => ({ ...message, status: 'failed', error: 'Tin nhắn chưa gửi xong. Bấm thử lại.' })) : []);
   const [draft, setDraft] = useState(cached?.draft || '');
@@ -192,6 +246,20 @@ export function RegisteredChat() {
     poll();
     return () => { running = false; clearTimeout(timer); controller.abort(); requests.current.delete(controller); };
   }, [active, social.status, scope, peerId, refresh]);
+  useEffect(()=>{
+    if(!active||social.status!=='ready'||!peerId){setPeerOnline(false);return;}
+    let live=true,timer;const controller=new AbortController();
+    const check=async()=>{
+      try{
+        const result=await api.current.listFriends({signal:controller.signal});
+        const person=(result.friends||[]).find(item=>item.id===peerId);
+        if(live)setPeerOnline(person?.online===true);
+      }catch{if(live)setPeerOnline(false);}
+      finally{if(live)timer=setTimeout(check,12000);}
+    };
+    check();
+    return()=>{live=false;clearTimeout(timer);controller.abort();};
+  },[active,social.status,scope,peerId]);
   const reconnect = async () => { try { await api.current.refresh?.(); if (alive.current) setRefresh(value => value + 1); } catch (cause) { if (alive.current) setError(cleanError(cause)); } };
   const loadOlder = async () => {
     if (loadingOlder || !older || !messages[0]?.seq || api.current.status !== 'ready') return;
@@ -263,10 +331,18 @@ export function RegisteredChat() {
   if (!peerId || peerId === social.accountId) return <Screen nav={false}><WhiteHeader title="Tin nhắn" /><Txt s={14} center style={st.empty}>Chọn một tài khoản khác trong danh sách Bạn bè.</Txt><Btn title="Mở bạn bè" onPress={() => nav.replace('messages')} style={{ margin: z(24) }} /></Screen>;
   return <Screen nav={false}>
     <ChatKeyboardFrame>
-      <View style={st.chatHeader}><Press label="Quay lại" onPress={nav.back} style={{ padding: z(8) }}><Icon name="chevron-back" size={24} /></Press><Img name={avatarFor(peer)} style={{ width: z(42), height: z(42), borderRadius: z(21) }} /><View style={{ flex: 1, marginLeft: z(12) }}><Txt s={16} w="700" numberOfLines={1}>{peer.name}</Txt><Txt s={11} c="#7d8a7a" style={{ marginTop: z(3) }}>Tin nhắn riêng</Txt></View><Press label="Tải lại hội thoại" onPress={reconnect} style={{ padding: z(10) }}><Icon name="refresh" size={20} color={C.greenDeep} /></Press></View>
+      <View style={st.chatHeader}>
+        <Press label="Quay lại" onPress={nav.back} style={st.chatBack}><Icon name="chevron-back" size={25} color="#31754b"/></Press>
+        <OnlineAvatar peer={{...peer,online:peerOnline}} size={45}/>
+        <View style={{flex:1,marginLeft:z(11),gap:z(4)}}>
+          <Txt s={16} w="800" c="#244832" numberOfLines={1}>{peer.name}</Txt>
+          <View style={{flexDirection:'row',alignItems:'center',gap:z(5)}}>{peerOnline&&<View style={st.headerOnlineDot}/>}<Txt s={11} c={peerOnline?'#2b9955':'#88978a'}>{peerOnline?'Đang hoạt động':'Ngoại tuyến'}</Txt></View>
+        </View>
+        <Press label="Tải lại hội thoại" onPress={reconnect} style={st.chatRefresh}><Icon name="refresh-outline" size={20} color="#3a8454"/></Press>
+      </View>
       <ConnectionNotice social={social} onRetry={reconnect} />
       {!!(error || cacheError) && <View style={st.notice}><Txt s={12} c="#9b3d30" accessibilityRole="alert" style={{ flex: 1 }}>{error || cacheError}</Txt></View>}
-      <ScrollView ref={transcript} testID="friend-chat-transcript" style={{ flex: 1, minHeight: 0 }} onScroll={onScroll} scrollEventThrottle={100} onContentSizeChange={onContentSize} onLayout={() => { if (atBottom.current) transcript.current?.scrollToEnd({ animated: false }); }} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} contentContainerStyle={{ paddingHorizontal: z(16), paddingBottom: z(14) }}>
+      <ScrollView ref={transcript} testID="friend-chat-transcript" style={{ flex: 1, minHeight: 0 }} onScroll={onScroll} scrollEventThrottle={100} onContentSizeChange={onContentSize} onLayout={() => { if (atBottom.current) transcript.current?.scrollToEnd({ animated: false }); }} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} contentContainerStyle={{ paddingHorizontal: z(14), paddingBottom: z(19), paddingTop: z(9) }}>
         {older && <Press label="Xem tin nhắn cũ hơn" onPress={loadOlder} disabled={loadingOlder} style={{ padding: z(16), alignSelf: 'center' }}>{loadingOlder ? <ActivityIndicator color={C.green} /> : <Txt s={12} w="600" c={C.greenDeep}>Xem tin nhắn cũ hơn</Txt>}</Press>}
         {loading && messages.length === 0 && <ActivityIndicator color={C.green} style={{ marginTop: z(30) }} />}
         {!loading && displayed.length === 0 && <View style={st.welcome}><Img name={avatarFor(peer)} style={{ width: z(80), height: z(80), borderRadius: z(40) }} /><Txt s={17} w="700" style={{ marginTop: z(14) }}>{peer.name}</Txt><Txt s={12} c="#7b8b7a" style={{ marginTop: z(8) }}>Gửi lời chào đầu tiên 🌱</Txt></View>}
@@ -277,8 +353,8 @@ export function RegisteredChat() {
           const date = new Date(message.createdAt).toLocaleDateString('vi-VN');
           const showDate = index === 0 || date !== new Date(displayed[index - 1].createdAt).toLocaleDateString('vi-VN');
           return <View key={message.id}>
-          {showDate && <Txt s={10} center c="#8a9686" style={{ marginTop: z(20), marginBottom: z(4) }}>{date}</Txt>}
-          <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginTop: z(12) }}>
+          {showDate && <View style={st.dateRow}><View style={st.dateDivider}/><Txt s={10} w="600" c="#9aa99d">{date}</Txt><View style={st.dateDivider}/></View>}
+          <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginTop: z(9) }}>
             <View style={{ maxWidth: '86%' }}>
               {message.type === 'text' ? <View style={[st.bubble, mine ? st.myBubble : st.theirBubble]}><Txt s={14} selectable c={mine ? '#fff' : C.black} style={{ lineHeight: z(20) }}>{message.text}</Txt></View>
                 : message.type === 'post' ? <View style={[st.bubble, st.theirBubble]}><Txt s={13} w="700">{message.post?.title || 'Bài viết'}</Txt><Txt s={13} style={{ marginTop: z(7), lineHeight: z(19) }}>{message.post?.text}</Txt></View>
@@ -291,11 +367,11 @@ export function RegisteredChat() {
       </ScrollView>
       {newMessages && <Press label="Xem tin nhắn mới" onPress={jumpToEnd} style={{ alignSelf: 'center', backgroundColor: '#e1f1da', paddingHorizontal: z(17), paddingVertical: z(7), borderRadius: z(18) }}><Txt s={12} c={C.greenDeep}>Tin nhắn mới ↓</Txt></Press>}
       <View testID="friend-chat-composer" style={st.composer}>
-        <Press label="Chụp ảnh gửi trong hội thoại" onPress={() => attach('camera')} disabled={picking || social.status !== 'ready'} style={st.round}>{picking ? <ActivityIndicator color="#fff" /> : <Icon name="camera" size={21} color="#fff" />}</Press>
-        <ChatComposerInput accessibilityLabel="Tin nhắn" value={draft} onChangeText={changeDraft} maxLength={4000} placeholder="Nhắn tin…" placeholderTextColor="#889787" style={st.composerInput} onFocus={() => { atBottom.current = true; transcript.current?.scrollToEnd({ animated: true }); }} />
-        {draft.trim() ? <Press label="Gửi tin nhắn" onPress={sendText} disabled={social.status !== 'ready'} style={st.composerAction}><Icon name="send" size={24} color={C.green} /></Press> : <>
-          <Press label="Chọn ảnh gửi trong hội thoại" onPress={() => attach('gallery')} disabled={picking || social.status !== 'ready'} style={st.composerAction}><Icon name="images-outline" size={22} color={C.greenDeep} /></Press>
-          <Press label="Ghi tin nhắn thoại" onPress={() => { Keyboard.dismiss(); setVoiceOpen(true); }} disabled={picking || social.status !== 'ready'} style={st.composerAction}><Icon name="mic-outline" size={23} color={C.greenDeep} /></Press>
+        <Press label="Chụp ảnh gửi trong hội thoại" onPress={() => attach('camera')} disabled={picking || social.status !== 'ready'} style={st.round}>{picking ? <ActivityIndicator color="#3f8b56" /> : <Icon name="camera-outline" size={21} color="#3f8b56" />}</Press>
+        <View style={st.inputShell}><ChatComposerInput accessibilityLabel="Tin nhắn" value={draft} onChangeText={changeDraft} maxLength={4000} placeholder="Aa" placeholderTextColor="#96a79a" style={st.composerInput} onFocus={() => { atBottom.current = true; transcript.current?.scrollToEnd({ animated: true }); }} /></View>
+        {draft.trim() ? <Press label="Gửi tin nhắn" onPress={sendText} disabled={social.status !== 'ready'} style={st.sendAction}><Icon name="arrow-up" size={21} color="#fff" /></Press> : <>
+          <Press label="Chọn ảnh gửi trong hội thoại" onPress={() => attach('gallery')} disabled={picking || social.status !== 'ready'} style={st.composerAction}><Icon name="images-outline" size={23} color="#3c8651" /></Press>
+          <Press label="Ghi tin nhắn thoại" onPress={() => { Keyboard.dismiss(); setVoiceOpen(true); }} disabled={picking || social.status !== 'ready'} style={st.composerAction}><Icon name="mic-outline" size={23} color="#3c8651" /></Press>
         </>}
       </View>
     </ChatKeyboardFrame>
@@ -356,23 +432,42 @@ function VoiceComposer({ onClose, onSend }) {
 }
 
 const st = StyleSheet.create({
-  search: { flexDirection: 'row', alignItems: 'center', gap: z(9), marginHorizontal: z(18), marginBottom: z(8), borderRadius: z(24), backgroundColor: '#eff5eb', paddingHorizontal: z(15), minHeight: z(48) },
-  searchInput: { flex: 1, minHeight: z(46), fontSize: z(14), color: C.black },
-  notice: { flexDirection: 'row', alignItems: 'center', gap: z(9), paddingHorizontal: z(16), paddingVertical: z(9), backgroundColor: '#f6f4e8' },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: z(23), marginTop: z(20), marginBottom: z(4) },
-  peer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(22), paddingVertical: z(13), minHeight: z(83) },
-  avatar: { width: z(55), height: z(55), borderRadius: z(28) },
-  unread: { minWidth: z(22), height: z(22), borderRadius: z(12), paddingHorizontal: z(5), backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
-  empty: { paddingHorizontal: z(24), paddingVertical: z(15), lineHeight: z(19) },
-  legacy: { flexDirection: 'row', alignItems: 'center', gap: z(10), marginHorizontal: z(22), marginTop: z(24), paddingVertical: z(16), borderTopWidth: 1, borderTopColor: '#e6ede3' },
-  chatHeader: { flexDirection: 'row', alignItems: 'center', minHeight: z(65), paddingHorizontal: z(7), borderBottomWidth: 1, borderBottomColor: '#e9eee5' },
-  welcome: { alignItems: 'center', paddingVertical: z(32) },
-  bubble: { paddingHorizontal: z(14), paddingVertical: z(11), borderRadius: z(17), minWidth: z(40) },
-  myBubble: { backgroundColor: C.green }, theirBubble: { backgroundColor: '#edf3e8' },
-  composer: { flexDirection: 'row', alignItems: 'center', minHeight: z(56), marginHorizontal: z(10), marginTop: z(5), marginBottom: z(7), paddingVertical: z(5), paddingHorizontal: z(7), borderRadius: z(18), backgroundColor: '#f0f4ed', flexShrink: 0 },
-  composerInput: { flex: 1, minHeight: z(42), maxHeight: z(108), paddingVertical: z(10), paddingHorizontal: z(9), fontSize: z(14), color: C.black, textAlignVertical: 'center' },
-  composerAction: { minWidth: z(35), minHeight: z(42), alignItems: 'center', justifyContent: 'center' },
-  round: { width: z(38), height: z(38), borderRadius: z(20), backgroundColor: C.greenDeep, alignItems: 'center', justifyContent: 'center' },
-  media: { width: z(220), minHeight: z(100), backgroundColor: '#edf3e8', borderRadius: z(16), padding: z(15), alignItems: 'center', justifyContent: 'center' },
-  voiceSheet: { width: '100%', maxWidth: z(340), maxHeight: '90%', borderRadius: z(22), backgroundColor: C.white, padding: z(22) },
+  inboxHeading:{flexDirection:'row',alignItems:'center',gap:z(11),paddingHorizontal:z(19),paddingTop:z(16),paddingBottom:z(15),backgroundColor:'#fff'},
+  inboxHeadingIcon:{width:z(43),height:z(43),borderRadius:z(16),backgroundColor:'#357e4b',alignItems:'center',justifyContent:'center'},
+  headerRefresh:{width:z(39),height:z(39),borderRadius:z(14),backgroundColor:'#eef6ef',alignItems:'center',justifyContent:'center'},
+  search:{flexDirection:'row',alignItems:'center',gap:z(10),marginHorizontal:z(18),marginBottom:z(12),borderRadius:z(17),backgroundColor:'#f0f5f1',paddingHorizontal:z(14),minHeight:z(47)},
+  searchInput:{flex:1,minHeight:z(46),fontSize:z(14),color:'#213d2c'},
+  notice:{flexDirection:'row',alignItems:'center',gap:z(9),paddingHorizontal:z(16),paddingVertical:z(9),backgroundColor:'#f6f4e8'},
+  activeSection:{paddingTop:z(10),paddingBottom:z(12)},
+  sectionTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:z(21),marginTop:z(16),marginBottom:z(12),gap:z(10)},
+  onlineRow:{paddingHorizontal:z(17),gap:z(14),paddingBottom:z(4)},
+  activePerson:{width:z(70),alignItems:'center',gap:z(1)},
+  inboxTabs:{flexDirection:'row',gap:z(7),marginHorizontal:z(18),padding:z(4),marginVertical:z(9),backgroundColor:'#eef4ee',borderRadius:z(15)},
+  inboxTab:{flex:1,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:z(7),minHeight:z(41),borderRadius:z(12)},
+  inboxTabActive:{backgroundColor:'#34834d'},
+  requestBox:{marginHorizontal:z(15),marginVertical:z(8),paddingVertical:z(5),borderRadius:z(18),backgroundColor:'#f5faf5',borderWidth:1,borderColor:'#e5f0e6'},
+  requestCount:{minWidth:z(23),height:z(23),borderRadius:z(12),backgroundColor:'#39a359',alignItems:'center',justifyContent:'center'},
+  peer:{flexDirection:'row',alignItems:'center',paddingHorizontal:z(20),paddingVertical:z(12),minHeight:z(80),backgroundColor:'#fff'},
+  avatar:{width:z(55),height:z(55),borderRadius:z(28)},
+  unread:{minWidth:z(21),height:z(21),borderRadius:z(11),paddingHorizontal:z(5),backgroundColor:'#36a05b',alignItems:'center',justifyContent:'center'},
+  empty:{paddingHorizontal:z(24),paddingVertical:z(15),lineHeight:z(19)},
+  emptyInbox:{alignItems:'center',justifyContent:'center',gap:z(9),paddingHorizontal:z(22),paddingVertical:z(32)},
+  chatHeader:{flexDirection:'row',alignItems:'center',minHeight:z(70),paddingHorizontal:z(8),borderBottomWidth:1,borderBottomColor:'#edf1ed',backgroundColor:'#fff'},
+  chatBack:{padding:z(7)},
+  chatRefresh:{width:z(38),height:z(38),borderRadius:z(13),backgroundColor:'#f0f6ef',alignItems:'center',justifyContent:'center'},
+  headerOnlineDot:{width:z(7),height:z(7),borderRadius:z(4),backgroundColor:'#29b65b'},
+  welcome:{alignItems:'center',paddingVertical:z(45)},
+  dateRow:{flexDirection:'row',alignItems:'center',gap:z(12),marginHorizontal:z(16),marginTop:z(20),marginBottom:z(14)},
+  dateDivider:{flex:1,height:1,backgroundColor:'#e9eee9'},
+  bubble:{paddingHorizontal:z(15),paddingVertical:z(11),borderRadius:z(19),minWidth:z(40)},
+  myBubble:{backgroundColor:'#368452',borderBottomRightRadius:z(6)},
+  theirBubble:{backgroundColor:'#edf2ed',borderBottomLeftRadius:z(6)},
+  composer:{flexDirection:'row',alignItems:'center',gap:z(4),minHeight:z(64),paddingHorizontal:z(11),paddingVertical:z(7),borderTopWidth:1,borderTopColor:'#edf1eb',backgroundColor:'#fff',flexShrink:0},
+  inputShell:{flex:1,backgroundColor:'#f1f5f1',borderRadius:z(22),paddingHorizontal:z(7),minWidth:z(80)},
+  composerInput:{flex:1,minHeight:z(42),maxHeight:z(108),paddingVertical:z(10),paddingHorizontal:z(8),fontSize:z(14),color:'#1d3927',textAlignVertical:'center'},
+  composerAction:{minWidth:z(34),minHeight:z(42),alignItems:'center',justifyContent:'center'},
+  round:{width:z(38),height:z(38),borderRadius:z(20),backgroundColor:'#ecf5ed',alignItems:'center',justifyContent:'center'},
+  sendAction:{width:z(36),height:z(36),borderRadius:z(18),backgroundColor:'#348b50',alignItems:'center',justifyContent:'center',marginHorizontal:z(2)},
+  media:{width:z(220),minHeight:z(100),backgroundColor:'#edf3e8',borderRadius:z(16),padding:z(15),alignItems:'center',justifyContent:'center'},
+  voiceSheet:{width:'100%',maxWidth:z(340),maxHeight:'90%',borderRadius:z(22),backgroundColor:C.white,padding:z(22)},
 });
