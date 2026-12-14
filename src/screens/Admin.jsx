@@ -58,8 +58,12 @@ export function AdminScreen(){
     return()=>{alive=false;};
   },[role,tab,subTab,search,refresh,social.scopeKey]);
 
-  const accounts=data?.users||[], posts=data?.items||[], points=data?.points||[];
-  const content=data?.items||[];
+  // Responses differ by endpoint: dashboard.users is a number, users.users is an array.
+  // A tab switch can render once with the previous tab's response before its effect clears it.
+  const accounts=(tab==='users'||tab==='roles')&&Array.isArray(data?.users)?data.users:[];
+  const posts=tab==='moderation'&&Array.isArray(data?.items)?data.items:[];
+  const points=tab==='points'&&Array.isArray(data?.points)?data.points:[];
+  const content=tab==='content'&&Array.isArray(data?.items)?data.items:[];
   const openPoint=p=>{setEditingPoint(p?.id||'new');setPointForm(p?{name:p.name,addr:p.addr,latitude:String(p.coords.latitude),longitude:String(p.coords.longitude),kind:p.kind,materials:(p.materialIds||[]).join(','),note:p.note||'',hours:p.hours||'',verified:!!p.verified}:EMPTY_POINT);};
   const savePoint=()=>{const payload={name:pointForm.name,addr:pointForm.addr,latitude:Number(pointForm.latitude),longitude:Number(pointForm.longitude),kind:pointForm.kind,materialIds:pointForm.materials.split(',').map(x=>x.trim()).filter(Boolean),note:pointForm.note,hours:pointForm.hours,verified:pointForm.verified,sample:false};act('points',{action:editingPoint==='new'?'create':'update',...(editingPoint==='new'?{}:{id:editingPoint}),point:payload},()=>setEditingPoint(null));};
   const openContent=item=>{setEditingContent(item?.id||'new');setContentForm(item?{kind:item.kind,title:item.title,description:item.description,image:item.image||'',cost:String(item.cost||80),category:item.category,published:item.published}:EMPTY_CONTENT);};
