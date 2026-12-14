@@ -19,7 +19,7 @@ test('Forty stable sample records have unique IDs and valid illustrative Da Nang
     assert.ok(bin.coords.latitude >= 15.95 && bin.coords.latitude <= 16.13, bin.id);
     assert.ok(bin.coords.longitude >= 108.13 && bin.coords.longitude <= 108.29, bin.id);
     assert.doesNotMatch(bin.name, /mẫu|demo|VKU\s+\d{2}/i);
-    assert.match(bin.addr, /Vị trí minh họa.*Đà Nẵng/);
+    assert.match(bin.addr, /Khu vực .*Đà Nẵng \(chưa xác minh\)/);
   }
   const reloaded = await import('../src/data/sampleBins.js?stable-record-check');
   assert.deepEqual(reloaded.DA_NANG_SAMPLE_BINS, bins);
@@ -58,11 +58,11 @@ test('Every record labels location, materials and hours as illustrative without 
     assert.equal(bin.coordinateEvidence, 'illustrative');
     assert.equal(bin.materialEvidence, 'illustrative');
     assert.equal(bin.hoursVerified, false);
-    assert.match(bin.hours, /Chưa xác minh.*điểm mẫu/);
-    assert.match(bin.note, /chưa xác minh có thùng rác/i);
+    assert.equal(bin.hours, 'Chưa xác minh');
+    assert.match(bin.note, /chưa được xác minh/i);
     assert.ok(validKinds.has(bin.kind));
     assert.ok(bin.materialIds.length > 0 && bin.materialIds.every(material => validMaterials.has(material)));
-    assert.ok(bin.acceptedMaterials.every(label => label.startsWith('Minh họa: ')));
+    assert.ok(bin.acceptedMaterials.every(label => label.endsWith('(chưa xác minh)')));
     assert.equal(bin.access, null);
     assert.equal(bin.sourceUrl, undefined);
     assert.equal(bin.status, undefined);
