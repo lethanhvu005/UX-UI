@@ -11,7 +11,7 @@ source = source
   .replace("import { Platform } from 'react-native';", "const Platform = {OS:'ios'};");
 for (const file of ['gemini.js', 'scanImage.js', 'trainedWasteModel.js', 'itemName.js']) {
   source = source.replace(`'./${file}'`, JSON.stringify(new URL(`../src/services/${file}`, import.meta.url).href));
-  source = source.replace(`'./${file.replace(/\\.js$/, '')}'`, JSON.stringify(new URL(`../src/services/${file}`, import.meta.url).href));
+  source = source.replace(`'./${file.slice(0, -3)}'`, JSON.stringify(new URL(`../src/services/${file}`, import.meta.url).href));
 }
 const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const jpeg = (await readFile(new URL('../assets/figma/bin_green.jpg', import.meta.url))).toString('base64');
