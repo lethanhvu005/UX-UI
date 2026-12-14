@@ -117,6 +117,7 @@ export function createGateway({ apiKey = '', model = DEFAULT_MODEL, fetchImpl = 
         const existing=adminWindows.get(actor.id)||{until:now+60000,count:0};
         if(existing.count>=120)throw new ApiError(429,'RATE_LIMITED','Quá nhiều yêu cầu quản trị.');
         existing.count++;adminWindows.set(actor.id,existing);
+        if(req.method==='GET'&&pathname==='/api/admin/setup-status')return send(res,200,socialService.adminSetupStatus(actor),origin);
         if(req.method==='POST'&&pathname==='/api/admin/bootstrap'){
           const body=await readJson(req,{limit:4096,timeoutMs:bodyTimeoutMs});
           return send(res,200,socialService.adminBootstrap(actor,body?.setupToken,adminBootstrapToken),origin);

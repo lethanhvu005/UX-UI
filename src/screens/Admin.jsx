@@ -31,6 +31,7 @@ export function AdminScreen(){
   const [error,setError]=useState(''),[success,setSuccess]=useState(''),[busy,setBusy]=useState(false);
   const [search,setSearch]=useState(''),[subTab,setSubTab]=useState('posts'),[confirm,setConfirm]=useState('');
   const [setupToken,setSetupToken]=useState('');
+  const [setupStatus,setSetupStatus]=useState(null),[setupChecking,setSetupChecking]=useState(false),[setupError,setSetupError]=useState('');
   const [editingPoint,setEditingPoint]=useState(null),[pointForm,setPointForm]=useState(EMPTY_POINT);
   const [editingContent,setEditingContent]=useState(null),[contentForm,setContentForm]=useState(EMPTY_CONTENT);
   const reload=()=>setRefresh(v=>v+1);
@@ -41,6 +42,13 @@ export function AdminScreen(){
     catch(e){setError(e?.message||'Không thực hiện được yêu cầu.');}
     finally{setBusy(false);setConfirm('');}
   };
+  useEffect(()=>{
+    if(social.status!=='ready'||role==='admin')return;
+    let active=true;
+    setSetupChecking(true);setSetupError('');
+    social.adminSetupStatus().then(result=>{if(active)setSetupStatus(result);}).catch(e=>{if(active)setSetupError(e?.message||'Không đọc được trạng thái Admin.');}).finally(()=>{if(active)setSetupChecking(false);});
+    return()=>{active=false;};
+  },[social.status,role,social.scopeKey,refresh]);
   useEffect(()=>{
     if(role!=='admin')return;
     let alive=true;setLoading(true);setData(null);setError('');
@@ -75,11 +83,27 @@ export function AdminScreen(){
     </View>
       :role!=='admin'?<ScrollView contentContainerStyle={{padding:20,gap:12}}>
         <Icon name="lock-closed-outline" size={42} color={C.greenDeep}/>
-        <SectionTitle>Thiết lập quản trị lần đầu</SectionTitle>
-        <Txt s={13} c="#526656">Chỉ có thể tạo quản trị viên đầu tiên khi máy chủ chưa có Admin và đã cấu hình ADMIN_BOOTSTRAP_TOKEN dài ít nhất 32 ký tự. Tài khoản thường không thể truy cập dữ liệu quản trị.</Txt>
-        <Field secure label="Khóa khởi tạo từ máy chủ" value={setupToken} onChangeText={setSetupToken} placeholder="Nhập khóa cấu hình .env.local"/>
-        <Btn title={busy?'Đang xác thực…':'Kích hoạt tài khoản Admin'} disabled={busy||!setupToken.trim()} onPress={async()=>{if(busy)return;setBusy(true);setError('');setSuccess('');try{await social.bootstrapAdmin(setupToken);setSetupToken('');setSuccess('Đã kích hoạt Admin.');reload();}catch(e){setError(e?.message||'Không kích hoạt được Admin.');}finally{setBusy(false);}}}/>
-        {!!error&&<Txt s={12} c="#b12c2c">{error}</Txt>}
+        <SectionTitle>Quyền quản trị tài khoản</SectionTitle>
+        <View style={styles.card}>
+          <Txt s={12} c="#687b67">Tài khoản đang đăng nhập</Txt>
+          <Txt s={16} w="700" c={C.greenDeep}>{social.user?.name||'Tài khoản GreenSteps'}</Txt>
+          {!!social.user?.email&&<Txt s={12} c="#536852">{social.user.email}</Txt>}
+          <Txt s={12}>Vai trò hiện tại: <Txt w="700">User</Txt></Txt>
+        </View>
+        {setupChecking&&<ActivityIndicator color={C.greenDeep}/>}
+        {!!setupError&&<Txt s={12} c="#b12c2c">{setupError}</Txt>}
+        {setupStatus?.initialized?<>
+          <Txt s={15} w="700" c="#6b4c21">Máy chủ đã có Admin</Txt>
+          <Txt s={13} c="#526656" style={{lineHeight:21}}>Tài khoản này đang có quyền User. Khóa khởi tạo chỉ được dùng một lần và hiện không còn hiệu lực. Hãy đăng nhập tài khoản được cấp Admin trước đó, hoặc nhờ Admin vào mục Phân quyền để cấp quyền cho tài khoản này.</Txt>
+          <Btn title="Kiểm tra lại quyền tài khoản" onPress={async()=>{try{await social.refresh();reload();}catch(e){setSetupError(e?.message||'Không cập nhật được quyền.');}}}/>
+        </>:setupStatus?.initialized===false?<>
+          <SectionTitle>Thiết lập Admin đầu tiên</SectionTitle>
+          <Txt s={13} c="#526656">Chỉ cần nhập khóa ADMIN_BOOTSTRAP_TOKEN khi máy chủ chưa có Admin. Khóa phải được cấu hình trên máy chủ và dài ít nhất 32 ký tự.</Txt>
+          <Field secure label="Khóa khởi tạo từ máy chủ" value={setupToken} onChangeText={setSetupToken} placeholder="Nhập khóa cấu hình .env.local"/>
+          <Btn title={busy?'Đang xác thực…':'Kích hoạt tài khoản Admin'} disabled={busy||!setupToken.trim()} onPress={async()=>{if(busy)return;setBusy(true);setError('');setSuccess('');try{await social.bootstrapAdmin(setupToken);setSetupToken('');setSuccess('Đã kích hoạt Admin.');reload();}catch(e){setError(e?.message||'Không kích hoạt được Admin.');reload();}finally{setBusy(false);}}}/>
+          {!!error&&<Txt s={12} c="#b12c2c">{error}</Txt>}
+        </>:!setupChecking&&<Btn title="Kiểm tra trạng thái máy chủ" onPress={reload}/>}
+        <Btn title="Quay lại" onPress={nav.back} bg="#e1edd7" color={C.greenDeep}/>
       </ScrollView>
       :<>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{maxHeight:54,flexGrow:0}} contentContainerStyle={{gap:7,paddingHorizontal:12,paddingVertical:8}}>

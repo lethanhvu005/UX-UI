@@ -22,6 +22,15 @@ runtimeSource = runtimeSource
 for (const name of ['gemini.js', 'socialSession.js', 'social.js']) runtimeSource = runtimeSource.replace(`'./${name}'`, JSON.stringify(new URL(`../src/services/${name}`, import.meta.url).href));
 const runtime = await import(`data:text/javascript;base64,${Buffer.from(runtimeSource).toString('base64')}`);
 
+test('Account normalization preserves the server-assigned Admin role, never trusts a peer role', () => {
+  const admin = normalizeSocialAccount({...account, role:'admin', blocked:false});
+  assert.equal(admin.role,'admin');
+  assert.equal(admin.blocked,false);
+  const standard = normalizeSocialAccount(account);
+  assert.equal(standard.role,'user');
+  assert.equal(normalizeSocialAccount({...account, role:'admin'}, {peer:true}).role,undefined);
+});
+
 test('Session material is allowlisted and bearer is sent only in an authorization header', async () => {
   const auth = normalizeSocialAuth({ account: { ...account, password: 'must-not-copy' }, session: { token, expiresAt: session.expiresAt, secret: 'must-not-copy' } }, { baseUrl });
   assert.equal(JSON.stringify(auth).includes('must-not-copy'), false);

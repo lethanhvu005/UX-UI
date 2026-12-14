@@ -438,6 +438,9 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     run("UPDATE social_accounts SET role='admin',updated_at=? WHERE id=?",now(),actor.id);
     return {account:ownAccount(accountRow(actor.id))};
   }
+  function adminSetupStatus(actor) {
+    return { account: ownAccount(actor), initialized: !!one("SELECT 1 FROM social_accounts WHERE role='admin' LIMIT 1") };
+  }
   function adminUsers(search='') {
     const q=typeof search==='string'?search.trim().slice(0,80):'';
     return {users:all("SELECT id,name,email,provider,role,blocked,created_at FROM social_accounts WHERE (?='' OR search_name LIKE ? OR email LIKE ?) ORDER BY created_at DESC LIMIT 300",q,'%'+normalizeName(q)+'%','%'+q.toLowerCase()+'%').map(row=>({id:row.id,name:row.name,email:row.email,provider:row.provider,role:row.role,blocked:!!row.blocked,createdAt:iso(row.created_at)}))};
@@ -497,5 +500,5 @@ export function createSocialService({ dbPath = ':memory:', now = () => Date.now(
     if (method === 'GET' && action === 'media') return downloadMedia(actor, query);
     fail(404, 'NOT_FOUND', 'Đường dẫn tin nhắn không tồn tại.');
   }
-  return { handle, authorize, googleSession, requireAdmin, adminBootstrap, adminUsers, adminUpdateUser, adminStats, close: () => { if (!closed) { closed = true; db.close(); } }, dbPath };
+  return { handle, authorize, googleSession, requireAdmin, adminBootstrap, adminSetupStatus, adminUsers, adminUpdateUser, adminStats, close: () => { if (!closed) { closed = true; db.close(); } }, dbPath };
 }

@@ -70,6 +70,7 @@ export function useSocialConnection({ ready, sessionKind, locked, account, epoch
     };
     return {
       async refresh() { const connection = get(); const value = await connection.client.me(); const user = normalizeSocialAccount(value.account); if (user.id !== accountId) throw new SocialClientError('BAD_RESPONSE'); get(); connection.user = user; publish(connectionKey, { status: 'ready', user, message: '' }); return user; },
+      adminSetupStatus: () => run('admin','setup-status'),
       async bootstrapAdmin(setupToken) {
         const connection=get();
         const result=await connection.client.admin('bootstrap',{setupToken});

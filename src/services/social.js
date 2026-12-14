@@ -56,6 +56,8 @@ export function normalizeSocialAccount(value, { peer = false } = {}) {
   if (!peer) {
     if (typeof value.email !== 'string' || value.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) throw new SocialClientError('BAD_RESPONSE');
     result.email = value.email.trim().toLowerCase(); result.createdAt = value.createdAt;
+    result.role = value.role === 'admin' ? 'admin' : 'user';
+    result.blocked = value.blocked === true;
   }
   return result;
 }

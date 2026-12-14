@@ -35,11 +35,21 @@ test('admin permissions, bootstrap, moderation, points, catalog and blocked acco
   const user=await register('normal');
   const root=await register('root');
   const rootToken=root.session.token,userToken=user.session.token;
+  const initial=await ok('/api/admin/setup-status',{token:userToken});
+  assert.equal(initial.account.role,'user');
+  assert.equal(initial.initialized,false);
   const forbidden=await request('/api/admin/dashboard',{token:userToken});
   assert.equal(forbidden.status,403);
   assert.equal((await request('/api/admin/bootstrap',{method:'POST',token:rootToken,body:{setupToken:'wrong'}})).status,403);
   const promoted=await ok('/api/admin/bootstrap',{method:'POST',token:rootToken,body:{setupToken:SETUP}});
   assert.equal(promoted.account.role,'admin');
+  const current=await ok('/api/admin/setup-status',{token:rootToken});
+  assert.equal(current.account.role,'admin');
+  assert.equal(current.initialized,true);
+  const normalStatus=await ok('/api/admin/setup-status',{token:userToken});
+  assert.equal(normalStatus.account.role,'user');
+  assert.equal(normalStatus.initialized,true);
+
   assert.equal((await request('/api/admin/bootstrap',{method:'POST',token:userToken,body:{setupToken:SETUP}})).status,409);
   assert.equal((await ok('/api/admin/users',{token:rootToken})).users.length,2);
   assert.equal((await request('/api/admin/points',{method:'POST',token:userToken,body:{action:'create',point:{}}})).status,403);
