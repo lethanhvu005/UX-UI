@@ -20,7 +20,12 @@ const MESSAGES = {
   MEDIA_TOO_LARGE: 'Tệp quá lớn. Chọn ảnh nhỏ hơn hoặc ghi âm ngắn hơn.',
   INVALID_MEDIA: 'Tệp đính kèm chưa hợp lệ. Hãy chọn lại ảnh hoặc ghi âm lại.',
   STORAGE: 'Chưa lưu được phiên đăng nhập trên thiết bị. Hãy thử lại.',
-  UNAVAILABLE: 'Dịch vụ trò chuyện tạm thời chưa sẵn sàng. Hãy thử lại sau.',
+  UNAVAILABLE: 'Máy chủ GreenSteps chưa sẵn sàng. Kiểm tra API và thử lại.',
+  BOOTSTRAP_DISABLED: 'Máy chủ chưa cấu hình ADMIN_BOOTSTRAP_TOKEN (ít nhất 32 ký tự). Hãy thêm vào .env.local trên máy chủ và khởi động lại API.',
+  ALREADY_INITIALIZED: 'Máy chủ đã có tài khoản Admin. Hãy đăng nhập bằng Admin hiện tại hoặc nhờ Admin cấp quyền cho tài khoản này.',
+  ADMIN_UNAVAILABLE: 'Máy chủ chưa bật chức năng quản trị. Cập nhật mã nguồn backend và khởi động lại API.',
+  ADMIN_ERROR: 'Máy chủ không xử lý được yêu cầu quản trị. Kiểm tra log API.',
+  ACCOUNT_BLOCKED: 'Tài khoản đã bị khóa. Liên hệ quản trị viên.',
 };
 const ALIASES = { INVALID_PASSWORD: 'INVALID_REQUEST', PASSWORD_WEAK: 'INVALID_REQUEST', PASSWORD_UNCHANGED: 'INVALID_REQUEST', PASSWORD_PROVIDER: 'INVALID_REQUEST', INVALID_AVATAR: 'INVALID_REQUEST', VALIDATION_ERROR: 'INVALID_REQUEST', USER_NOT_FOUND: 'NOT_FOUND', INVALID_TOKEN: 'AUTH_REQUIRED', INVALID_SESSION: 'AUTH_REQUIRED', TOKEN_EXPIRED: 'SESSION_EXPIRED', UNAUTHENTICATED: 'AUTH_REQUIRED', RECOVERY_FAILED: 'INVALID_RECOVERY', MEDIA_NOT_FOUND: 'NOT_FOUND', IDEMPOTENCY_CONFLICT: 'CONFLICT', BODY_TOO_LARGE: 'MEDIA_TOO_LARGE', STORAGE_LIMIT: 'MEDIA_TOO_LARGE', INVALID_IMAGE: 'INVALID_MEDIA', SOCIAL_UNAVAILABLE: 'UNAVAILABLE' };
 export class SocialClientError extends Error {
@@ -32,7 +37,7 @@ export class SocialClientError extends Error {
   }
 }
 const cancelled = signal => { if (signal?.aborted) throw new SocialClientError('CANCELLED'); };
-export const isSocialOfflineError = error => ['NETWORK', 'TIMEOUT', 'CONFIGURATION', 'UNAVAILABLE'].includes(error?.code);
+export const isSocialOfflineError = error => ['NETWORK', 'TIMEOUT', 'CONFIGURATION', 'UNAVAILABLE', 'ADMIN_UNAVAILABLE'].includes(error?.code);
 export const isSocialExpiredError = error => ['AUTH_REQUIRED', 'UNAUTHORIZED', 'SESSION_EXPIRED'].includes(error?.code);
 const id = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
 export function socialBaseUrl(configuredUrl) {

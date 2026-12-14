@@ -78,7 +78,7 @@ export function AdminScreen(){
         <SectionTitle>Thiết lập quản trị lần đầu</SectionTitle>
         <Txt s={13} c="#526656">Chỉ có thể tạo quản trị viên đầu tiên khi máy chủ chưa có Admin và đã cấu hình ADMIN_BOOTSTRAP_TOKEN dài ít nhất 32 ký tự. Tài khoản thường không thể truy cập dữ liệu quản trị.</Txt>
         <Field secure label="Khóa khởi tạo từ máy chủ" value={setupToken} onChangeText={setSetupToken} placeholder="Nhập khóa cấu hình .env.local"/>
-        <Btn title={busy?'Đang xác thực…':'Kích hoạt tài khoản Admin'} disabled={busy||!setupToken.trim()} onPress={()=>act('bootstrap',{setupToken},async()=>{setSetupToken('');await social.refresh();})}/>
+        <Btn title={busy?'Đang xác thực…':'Kích hoạt tài khoản Admin'} disabled={busy||!setupToken.trim()} onPress={async()=>{if(busy)return;setBusy(true);setError('');setSuccess('');try{await social.bootstrapAdmin(setupToken);setSetupToken('');setSuccess('Đã kích hoạt Admin.');reload();}catch(e){setError(e?.message||'Không kích hoạt được Admin.');}finally{setBusy(false);}}}/>
         {!!error&&<Txt s={12} c="#b12c2c">{error}</Txt>}
       </ScrollView>
       :<>

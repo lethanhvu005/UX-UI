@@ -116,3 +116,17 @@ test('Audio MIME parameters do not bypass allowlists, encoding validation, durat
   const controller = new AbortController(); controller.abort();
   await assert.rejects(runtime.prepareSocialMedia({ uri: `data:audio/webm;codecs=opus;base64,${valid}`, kind: 'audio', duration: 2, clientId: 'cancelled-audio' }, { signal: controller.signal }), e => e.code === 'CANCELLED');
 });
+
+
+test('Admin setup errors provide actionable messages without exposing private server diagnostics', async () => {
+  for(const [code,status,text] of [
+    ['BOOTSTRAP_DISABLED',503,'ADMIN_BOOTSTRAP_TOKEN'],
+    ['ALREADY_INITIALIZED',409,'đã có tài khoản Admin'],
+    ['ADMIN_UNAVAILABLE',503,'chưa bật chức năng quản trị'],
+  ]){
+    await assert.rejects(socialRequest('/api/admin/bootstrap', {
+      baseUrl, token,method:'POST',payload:{setupToken:'some-user-supplied-secret'},
+      fetchImpl:async()=>response({error:{code,message:'DO_NOT_EXPOSE_INTERNAL_INFORMATION'}},status),
+    }),err=>err.code===code&&err.message.includes(text)&&!err.message.includes('DO_NOT_EXPOSE'));
+  }
+});
