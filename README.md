@@ -1,4 +1,138 @@
-# GreenSteps 1.5.0 — Phân loại rác và trò chuyện giữa tài khoản
+# GreenSteps - Ứng dụng phân loại rác thải và quản lý điểm thu gom
+
+Ứng dụng đa nền tảng **Android · iOS · Web**, phát triển bằng **React Native + Expo SDK 58**, sử dụng **Node.js API và SQLite**. GreenSteps hỗ trợ quét rác, tìm điểm thu gom, tham gia cộng đồng và kết nối bạn bè.
+
+**Repo:** https://github.com/lethanhvu005/UX-UI · **Học phần:** Đa nền tảng · **Nhóm:** 28
+
+## 1. Features - Chức năng hệ thống
+
+### User Management
+
+- Đăng ký/đăng nhập email, khôi phục tài khoản bằng mã, cập nhật hồ sơ và ảnh đại diện, đặt PIN khóa ứng dụng. Google Sign-In cần bản phát triển native phù hợp, không dùng được trong Expo Go.
+- Quét rác bằng camera/thư viện; gateway AI trả về tên vật và nhóm rác; cho phép chỉnh nhóm thủ công trước khi xác nhận lưu và cộng điểm.
+- Tìm kiếm điểm thu gom theo tên/địa chỉ/vật liệu, lọc, GPS, xem thông tin và chỉ đường. User chỉ xem, không được thêm điểm thu gom chung.
+- Cộng đồng: đăng bài kèm ảnh, bình luận, thích, chỉnh sửa/xóa bài của chính mình; dữ liệu trên máy chủ chung.
+- Bạn bè: tìm tài khoản, kết bạn, chat chữ/ảnh/ghi âm, hiển thị online, trạng thái đã đọc và số tin chưa đọc.
+- Thống kê lịch sử quét và điểm, điểm danh/đổi quà, tin tức, sổ tay, hoạt động, thông báo, ba minigame và trợ lý RecycleBot.
+- Nhóm có huấn luyện/đánh giá mô hình ML phân loại rác. Ứng dụng hiện **ưu tiên kết quả gateway AI**; không coi mô hình tự train đã thay thế luồng nhận diện.
+
+### Admin Panel
+
+- Dashboard: thống kê tài khoản, bài viết, nội dung và lượt nhận diện AI phía server.
+- Quản lý tài khoản, khóa/mở khóa, cấp và thu hồi vai trò admin.
+- Kiểm duyệt bài viết, bình luận.
+- Thêm/sửa/xóa điểm thu gom chung; **chọn vị trí trên bản đồ** và quản lý xác minh.
+- Quản lý tin tức, sổ tay, quà tặng và trạng thái công bố.
+
+Các thao tác quản trị bắt buộc kiểm tra phiên và quyền trên server. Không có tài khoản Admin mặc định; xem [thiết lập Admin](docs/ADMIN.md).
+
+## 2. Technology Stack
+
+| Nhóm | Công nghệ |
+|---|---|
+| Frontend | React 19, React Native 0.88, Expo SDK 58, React Native Web |
+| Thư viện thiết bị | Expo Camera, Image Picker, Location, Audio, Notifications, Secure Store, SQLite |
+| UI | Expo Vector Icons, React Native SVG, Expo Linear Gradient |
+| Backend | Node.js API tại `server/index.mjs` (không dùng Express) |
+| Database | SQLite: `social.sqlite`, `community.sqlite`, `collection_points.sqlite`, `content.sqlite` |
+| Dịch vụ khác | Gateway Gemini API; Google Sign-In native, OpenStreetMap và công cụ chỉ đường |
+
+Dự án không sử dụng MongoDB, Express, Stripe, Mongoose hay Cloudinary trong mẫu tham khảo.
+
+## 3. Testing Instructions - Chạy ứng dụng
+
+**Yêu cầu:** Node.js 22.13 trở lên, Git, npm; Expo Go **tương thích SDK 58** cho Android/iOS. Điện thoại và máy tính cùng Wi-Fi nếu dùng API LAN.
+
+```bash
+git clone https://github.com/lethanhvu005/UX-UI.git
+cd UX-UI
+npm ci
+# Sao chép .env.example thành .env.local
+npm start -- --clear
+```
+
+- **Android:** mở Expo Go, quét **QR thật hiển thị tại terminal Expo** rồi truy cập ứng dụng.
+- **iOS:** mở Camera iPhone quét QR hiện tại và chọn Expo Go. Tính năng native như Google Sign-In đòi development build; xem [hướng dẫn iOS](docs/GOOGLE_DANG_NHAP_IOS.md).
+- **Web:** `npm run web`.
+- **Kiểm thử:** `npm test`; **export bundle:** `npm run build:web`, `npm run build:mobile` (không tự tạo APK/IPA cài trực tiếp).
+
+**Không chèn QR tĩnh từ dự án mẫu:** QR Expo phụ thuộc địa chỉ LAN và phiên đang chạy; hãy chụp QR thật khi quay demo. Metro mặc định 8081, có thể sang 8082 nếu trùng cổng. API mặc định **8787**.
+
+## 4. Backend Setup và Environment Variables
+
+Mọi lệnh chạy từ **thư mục gốc `UX-UI`** (không có thư mục `mobile`/`backend` riêng như dự án tham khảo).
+
+- `npm start -- --clear`: chạy Expo + API cùng lúc.
+- `npm run api`: chạy **riêng backend** bằng `node server/index.mjs`.
+- `npm run web`: chạy frontend web và API chung.
+
+Sao chép `.env.example` thành `.env.local`. Biến chính:
+
+| Biến | Tác dụng |
+|---|---|
+| `API_PORT` | Cổng server, mặc định 8787 |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Khóa và model AI, chỉ đọc ở server |
+| `EXPO_PUBLIC_API_URL` | Địa chỉ API dùng chung nếu chạy khác mạng/HTTPS |
+| `SOCIAL_DB_PATH`, `COMMUNITY_DB_PATH` | Tùy chọn đường dẫn SQLite |
+| `COLLECTION_POINTS_DB_PATH`, `CONTENT_DB_PATH` | Tùy chọn đường dẫn SQLite |
+| `ADMIN_BOOTSTRAP_TOKEN` | Khóa bí mật từ 32 ký tự để tạo Admin đầu tiên (chỉ server) |
+| `API_ALLOWED_ORIGINS` | Origin được phép cho web API |
+| `REACT_NATIVE_PACKAGER_HOSTNAME` | Ép IP LAN nếu Expo chọn sai mạng |
+
+Không commit `.env.local`, API keys, token, hay file SQLite người dùng thật. **Không dùng `EXPO_PUBLIC_` cho khóa bí mật**. Server tự khởi tạo SQLite khi chạy; xem [tài khoản/chat](docs/TAI_KHOAN_VA_TIN_NHAN.md), [Cộng đồng](docs/COMMUNITY_DATABASE.md), [điểm thu gom](docs/COLLECTION_POINTS_DATABASE.md).
+
+### Cấu hình kết nối từ điện thoại
+
+Trên Windows chạy `ipconfig` tìm IPv4 của máy chủ, sau đó mở trên điện thoại URL `http://<IP_MAY_CHU>:8787/api/health` để kiểm tra. Không dùng `localhost` trên điện thoại để trỏ về máy tính. Để các thiết bị ở nhiều mạng khác nhau dùng chung dữ liệu, triển khai **gateway HTTPS** và cấu hình `EXPO_PUBLIC_API_URL`; tunnel Expo không chuyển tiếp API 8787.
+
+## 5. Postman API Documentation
+
+Backend địa phương: `http://localhost:8787`. Trong Postman tạo Environment có biến `baseUrl` bằng URL này; gọi `{{baseUrl}}/api/health`.
+
+| Method | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/api/health` | Kiểm tra server |
+| GET | `/api/collection-points` | Xem điểm thu gom |
+| GET | `/api/catalog` | Danh mục nội dung |
+| GET/POST | `/api/social/posts` | Cộng đồng (quyền phù hợp) |
+| GET | `/api/admin/dashboard` | Thống kê Admin |
+| GET | `/api/admin/users?q=...` | Tìm người dùng Admin |
+| POST | `/api/admin/points` | Thao tác điểm thu gom Admin |
+| POST | `/api/admin/content` | Thao tác nội dung Admin |
+
+Các API riêng tư dùng header `Authorization: Bearer <session_token>` hợp lệ. **Chưa có đường dẫn Postman Collection công khai được xác nhận**; xem tài liệu endpoint tại [docs/ADMIN.md](docs/ADMIN.md), [docs/COMMUNITY_DATABASE.md](docs/COMMUNITY_DATABASE.md).
+
+## 6. User Manual - Hướng dẫn sử dụng
+
+1. **Đăng nhập:** tạo tài khoản email, giữ mã khôi phục; cập nhật tên và avatar trong Hồ sơ.
+2. **Quét:** chọn ảnh/chụp ảnh → Quét nhận diện → kiểm tra/chỉnh loại rác → Xác nhận để lưu và cộng điểm.
+3. **Bản đồ:** tìm/lọc địa điểm, cho phép GPS, xem chi tiết và chỉ đường.
+4. **Cộng đồng & Tin nhắn:** đăng bài, thích/bình luận, kết bạn rồi chat chữ/ảnh/ghi âm; online được lấy từ tín hiệu server.
+5. **Điểm thưởng:** thống kê, điểm danh, đổi quà, xem nội dung môi trường và chơi trò chơi.
+6. **Admin:** vào **Cài đặt → Quản trị GreenSteps** bằng tài khoản đã có vai trò admin để quản lý tài khoản, duyệt bài, điểm thu gom và danh mục; khi tạo điểm, có thể **chọn tọa độ trên bản đồ**.
+
+### Trạng thái và giới hạn dữ liệu
+
+- `social.sqlite`: tài khoản, phiên, tin nhắn, quyền; `community.sqlite`: bài viết/ảnh/bình luận/like.
+- `collection_points.sqlite`: điểm thu gom chung; `content.sqlite`: tin tức/sổ tay/quà tặng.
+- Điểm, lịch sử quét và một số dữ liệu hồ sơ còn lưu trên thiết bị, chưa đồng bộ đầy đủ. Điểm mẫu trên bản đồ **chưa xác minh**.
+- Các máy muốn thấy chung nội dung phải kết nối **cùng API**; không tự dùng database của một máy khác.
+
+## 7. Repo, tài liệu và hồ sơ demo
+
+- **GitHub:** https://github.com/lethanhvu005/UX-UI
+- **Hướng dẫn:** [docs/](docs/), [Admin](docs/ADMIN.md), [Nhận diện](docs/NHAN_DIEN_RAC_GEMINI.md), [Tài khoản/chat](docs/TAI_KHOAN_VA_TIN_NHAN.md).
+- **Video demo:** bổ sung đường dẫn video thật trước khi nộp.
+- **Google Drive:** bổ sung đường dẫn thư mục bài nộp thật.
+- **QR Expo:** chụp tại thời điểm chạy `npm start`, không sử dụng QR mẫu.
+
+---
+
+## Thông tin kỹ thuật và lịch sử phiên bản từ README trước
+
+Các phần bên dưới là tài liệu chi tiết được giữ lại để tham khảo lịch sử. Khi có hướng dẫn khác nhau, ưu tiên **các bước đang áp dụng ở phần đầu README** và tài liệu chức năng mới trong `docs/`.
+
+### GreenSteps 1.5.0 — Phân loại rác và trò chuyện giữa tài khoản
 
 Bản **1.5.0** thêm **Lưu ý phân loại** theo vật liệu và sửa khung chat để ô nhập nằm trên bàn phím. Tài khoản đăng ký dùng chung máy chủ có thể tìm nhau, gửi/nhận tin nhắn văn bản, ảnh và ghi âm, xem trạng thái gửi/đã đọc và tải lịch sử. Tài khoản, phiên và tin nhắn được lưu trong SQLite phía máy chủ; hồ sơ điểm/quét vẫn lưu trên thiết bị; bài viết Cộng đồng mới được đồng bộ qua database riêng trên máy chủ. Xem [Hướng dẫn tài khoản và tin nhắn](docs/TAI_KHOAN_VA_TIN_NHAN.md).
 
