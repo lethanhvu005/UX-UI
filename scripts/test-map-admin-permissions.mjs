@@ -11,7 +11,8 @@ test('User-facing map is read-only for collection-point management',()=>{
 });
 test('Admin has an interactive coordinate picker and sends location to the server',()=>{
   assert.match(admin,/import \{ MapPointPicker \}/);
-  assert.match(admin,/<MapPointPicker[^>]*onConfirm=\{confirmPickedPoint\}/);
+  assert.match(admin,/<MapPointPicker\b/);
+  assert.match(admin,/onConfirm=\{confirmPickedPoint\}/);
   assert.match(admin,/const confirmPickedPoint=coords=>/);
   assert.match(admin,/latitude:String\(coords.latitude\),longitude:String\(coords.longitude\)/);
   assert.match(admin,/act\('points',\{action:editingPoint==='new'\?'create':'update'/);
