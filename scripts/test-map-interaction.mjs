@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { beginMapGesture, cameraAtAnchor, coordinateAtPoint, moveMapGesture, tileSnapshotLayout, visibleTileSnapshot } from '../src/services/mapInteraction.js';
 import { screenPosition, visibleTiles } from '../src/services/mapMath.js';
+import { reconcileMapTiles, summarizeTileRequests, retryFailedMapTiles, pruneTileResults } from '../src/services/mapTiles.js';
 
 const camera = { latitude: 16.0544, longitude: 108.2022, zoom: 16 };
 const width = 375, height = 280;
@@ -70,4 +71,27 @@ test('Touch selection and frame movement stay local across the antimeridian', ()
   assert.ok(Math.abs(next.longitude) > 179);
   const layout = tileSnapshotLayout(snapshot, next, width, height);
   close(layout.left, -90); close(layout.top, 0);
+});
+
+test('iOS tile retry retains loaded and pending images; only failed requests remount', () => {
+  let serial=0;
+  const next=()=>++serial;
+  const fixture=[{key:'a',z:16,x:1,y:2},{key:'b',z:16,x:2,y:2},{key:'c',z:16,x:3,y:2}];
+  const uri=t=>`https://tiles.example/${t.z}/${t.x}/${t.y}.png`;
+  const frame=reconcileMapTiles(fixture,null,uri,next);
+  const results=new Map([[frame[0].requestId,'loaded'],[frame[1].requestId,'failed']]);
+  assert.deepEqual(summarizeTileRequests(frame,results),{pending:1,failed:1});
+  const retry=retryFailedMapTiles(frame,results,next);
+  assert.equal(retry[0],frame[0]);
+  assert.notEqual(retry[1].requestId,frame[1].requestId);
+  assert.equal(retry[1].uri,frame[1].uri);
+  assert.equal(retry[2],frame[2]);
+  pruneTileResults(retry,results);
+  assert.equal(results.has(frame[1].requestId),false);
+  assert.deepEqual(summarizeTileRequests(retry,results),{pending:2,failed:0});
+  const panned=reconcileMapTiles(fixture.slice(1),retry,uri,next);
+  assert.equal(panned[0].requestId,retry[1].requestId);
+  pruneTileResults(panned,results);
+  const returned=reconcileMapTiles(fixture,panned,uri,next);
+  assert.notEqual(returned[0].requestId,frame[0].requestId);
 });

@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { resolveGatewayUrl } from './gemini.js';
 import { validCoordinates } from './places.js';
+import { fetchMapJson } from './mapNetwork.js';
 
 export function collectionPointsUrl() {
   return resolveGatewayUrl({
@@ -16,15 +17,9 @@ export function collectionPointsUrl() {
   });
 }
 export async function fetchCollectionPoints({fetcher=fetch,baseUrl=collectionPointsUrl(),signal}={}) {
-  const controller=new AbortController();
-  const abort=()=>controller.abort();
-  signal?.addEventListener('abort',abort,{once:true});
-  const timer=setTimeout(abort,10000);
-  try{
-    const response=await fetcher(baseUrl+'/api/collection-points',{headers:{Accept:'application/json'},signal:controller.signal});
-    if(!response.ok)throw new Error('Collection points API unavailable');
-    const data=await response.json();
-    if(!Array.isArray(data?.points)||data.points.length>5000)throw new Error('Invalid collection points response');
-    return data.points.filter(p=>p&&typeof p.id==='string'&&/^[\w-]{1,90}$/.test(p.id)&&typeof p.name==='string'&&typeof p.addr==='string'&&validCoordinates(p.coords)&&Array.isArray(p.materialIds)).map(p=>({...p,source:'server',sample:p.sample===true,verified:p.verified===true,acceptanceKnown:p.verified===true}));
-  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+  // Unlike aborting fetch alone, fetchMapJson also bounds a stalled response
+  // body. Native iOS transports need not honor AbortSignal immediately.
+  const data=await fetchMapJson(baseUrl+'/api/collection-points',{fetcher,signal,timeout:10000,service:'map'});
+  if(!Array.isArray(data?.points)||data.points.length>5000)throw new Error('Invalid collection points response');
+  return data.points.filter(p=>p&&typeof p.id==='string'&&/^[\w-]{1,90}$/.test(p.id)&&typeof p.name==='string'&&typeof p.addr==='string'&&validCoordinates(p.coords)&&Array.isArray(p.materialIds)).map(p=>({...p,source:'server',sample:p.sample===true,verified:p.verified===true,acceptanceKnown:p.verified===true}));
 }

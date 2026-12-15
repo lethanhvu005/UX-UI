@@ -75,15 +75,15 @@ export function MapScreen() {
   const updatePreferences=patch=>store.update(s=>({mapPreferences:{...(s.mapPreferences??{}),...patch}}));
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;Object.values(active.current).forEach(c=>c?.abort());};},[]);
   useEffect(()=>{
-    let live=true;
+    let live=true,timer;
     const controller=new AbortController();
     async function refresh(){
       try{const points=await fetchCollectionPoints({signal:controller.signal});if(live)setServerPoints(points);}
       catch{/* Retain last successful server snapshot, or offline demo points. */}
+      finally{if(live)timer=setTimeout(refresh,15000);}
     }
     refresh();
-    const timer=setInterval(refresh,15000);
-    return()=>{live=false;controller.abort();clearInterval(timer);};
+    return()=>{live=false;controller.abort();clearTimeout(timer);};
   },[]);
   useEffect(()=>{
     if(discoveryStatus.retryAt<=Date.now())return;
@@ -109,8 +109,19 @@ export function MapScreen() {
       const permission=await Location.requestForegroundPermissionsAsync();
       if(!permission.granted){setBlocked(!permission.canAskAgain);throw new Error('Chưa được cấp quyền vị trí. Bạn có thể chọn điểm xuất phát trên bản đồ.');}
       if(!await Location.hasServicesEnabledAsync())throw new Error('Hãy bật Dịch vụ định vị trên thiết bị.');
-      const position=await Promise.race([Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Chưa lấy được vị trí. Hãy thử lại hoặc chọn trên bản đồ.')),15000);})]);
+      // GPS is opt-in. A recent, sufficiently accurate fix avoids the cold
+      // iOS location startup delay, especially indoors.
+      const position=await Promise.race([(async()=>{
+        if(Platform.OS!=='web'){
+          try{
+            const cached=await Location.getLastKnownPositionAsync({maxAge:15000,requiredAccuracy:100});
+            if(validCoordinates(cached?.coords))return cached;
+          }catch{/* Fall back to a fresh fix. */}
+        }
+        return Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced});
+      })(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Chưa lấy được vị trí. Hãy thử lại hoặc chọn trên bản đồ.')),12000);})]);
       const next={latitude:position.coords.latitude,longitude:position.coords.longitude};
+      if(!validCoordinates(next))throw new Error('Tọa độ GPS chưa hợp lệ. Hãy thử lại.');
       if(mounted.current)setBlocked(false);
       return next;
     }catch(cause){if(mounted.current)setError(cause.message||'Không lấy được vị trí.');return null;}

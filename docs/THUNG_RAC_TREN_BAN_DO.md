@@ -105,3 +105,11 @@ Có thể thưởng cho địa điểm hoặc lần xác minh đã được duy�
 Các bài test thuần dữ liệu chạy bằng `npm run test:map`, `npm run test:map-interaction`, `npm run test:sample-bins` và `npm run test:clusters`. Kiểm tra trình duyệt dùng tile và API mô phỏng có kiểm soát để tái hiện vật liệu, cụm trùng tọa độ, lỗi nguồn và GPS; các fixture API kiểm thử này không nằm trong dữ liệu phát hành. Lớp 40 điểm mẫu nêu trên là tính năng riêng được gắn nhãn trong app.
 
 Môi trường kiểm tra bị nguồn Overpass từ chối IP nên chưa xác nhận tải địa điểm thật thành công ở đây. Không đổi endpoint để vượt chặn. Khi chạy trên thiết bị, ứng dụng dùng mạng của người dùng; khả năng tìm thấy thùng phụ thuộc dữ liệu OSM và tình trạng dịch vụ. GPS, gesture và quyền native còn cần nghiệm thu trên điện thoại thật.
+
+### Khắc phục tải bản đồ trên iOS
+
+- Nền bản đồ được yêu cầu ngay khi có kích thước hiển thị. Các ảnh tile đang xem có giới hạn chờ 10 giây; nút Tải lại chỉ yêu cầu các tile thất bại, không tạo URL phá bộ nhớ đệm. Không tải trước khu vực ngoài màn hình. Nhà cung cấp OSM công cộng không bảo đảm luôn khả dụng.
+- Điểm thu gom vẫn hiển thị từ snapshot gần nhất hoặc dữ liệu mẫu khi máy chủ không phản hồi. Yêu cầu API có thời hạn chờ và chỉ lên lịch lần tiếp theo sau khi lần hiện tại kết thúc.
+- Khi người dùng bấm Quanh tôi, iOS có thể sử dụng vị trí gần nhất tối đa 15 giây, độ chính xác trong 100 m; nếu không có, yêu cầu GPS mới với thời hạn chờ 12 giây.
+- Expo Go: kiểm tra quyền Vị trí khi dùng ứng dụng, quyền Mạng cục bộ (khi API chạy LAN) và kết nối Internet. Không dùng localhost để trỏ iPhone tới máy tính. Kiểm tra `http://IP_MAY_TINH:8787/api/health` trên Safari. Tile bản đồ cần HTTPS và Internet, độc lập với API nội bộ.
+- Giữ URL OSM mặc định, nhận diện ứng dụng bằng User-Agent, attribution và cơ chế cache mặc định của nền tảng. Nếu cần nguồn tile khác cho triển khai chính thức, cấu hình `EXPO_PUBLIC_MAP_TILE_URL` với dịch vụ được phép và attribution phù hợp, không đổi máy chủ để vượt chặn.
