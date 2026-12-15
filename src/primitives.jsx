@@ -1,6 +1,7 @@
 import React, { forwardRef } from 'react';
 import {
   Dimensions as NativeDimensions,
+  Platform as NativePlatform,
   Pressable as NativePressable,
   ScrollView as NativeScrollView,
   StyleSheet,
@@ -38,5 +39,7 @@ export const ScrollView = forwardRef(function ScrollView({ style, contentContain
 export const LinearGradient = forwardRef(function LinearGradient({ colors, style, ...props }, ref) {
   const { dark } = useTheme(); return <NativeGradient ref={ref} {...props} style={map(style,dark)} colors={colors.map(c=>themeColor(c,dark))} />;
 });
-export const Dimensions = { ...NativeDimensions, get: key => { const d=NativeDimensions.get(key); return key === 'window' ? { ...d, width: Math.min(480,d.width) } : d; } };
-export function useWindowDimensions() { const d=useNativeWindowDimensions(); return { ...d, width: Math.min(480,d.width) }; }
+// Desktop web uses the browser viewport; preserve the native design width.
+const windowSizeForPlatform = d => NativePlatform.OS === 'web' ? d : { ...d, width: Math.min(480,d.width) };
+export const Dimensions = { ...NativeDimensions, get: key => { const d=NativeDimensions.get(key); return key === 'window' ? windowSizeForPlatform(d) : d; } };
+export function useWindowDimensions() { return windowSizeForPlatform(useNativeWindowDimensions()); }

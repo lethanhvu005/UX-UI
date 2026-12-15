@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from '../primitives';
+import { Animated, FlatList, Platform, Pressable, StyleSheet, useWindowDimensions, View } from '../primitives';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C, z } from '../theme';
@@ -46,6 +46,9 @@ export function Onboarding() {
   const { width: W, height: H } = useWindowDimensions();
   const [index, setIndex] = useState(0);
   const list = useRef(null);
+  useEffect(() => {
+    if (Platform.OS === 'web') list.current?.scrollToOffset({ offset: index * W, animated: false });
+  }, [W]);
   const next = () => {
     if (index < PAGES.length - 1) {
       const target = index + 1;
@@ -93,6 +96,19 @@ function Page({ page, width: W, height: H }) {
     return (
       <View style={{ width: W, height: H, backgroundColor: C.green }}>
         <Img name="onb_earth" style={StyleSheet.absoluteFill} mode="cover" />
+      </View>
+    );
+  }
+  if (Platform.OS === 'web' && W >= 800) {
+    const artSize = Math.max(100, Math.min(W * 0.44, H - 120, 560));
+    return (
+      <View style={{ width: W, height: H, backgroundColor: C.white, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 32 }}>
+        <View style={[s.blob, { left: -z(300), top: -z(380) }]} />
+        <Img name={page.img} style={{ width: artSize, height: artSize }} mode="contain" />
+        <View style={{ flex: 1, maxWidth: 480, paddingVertical: 24 }}>
+          <Txt s={42} w="700" c={C.green}>{page.title}</Txt>
+          <Txt s={20} style={{ marginTop: 20, lineHeight: z(28) }}>{page.text}</Txt>
+        </View>
       </View>
     );
   }

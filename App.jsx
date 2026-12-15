@@ -110,7 +110,7 @@ function Router() {
 }
 function Shell(){
   const store=useStore();
-  return <ThemeProvider dark={store.settings.dark}><View style={{flex:1,width:'100%',maxWidth:480,alignSelf:'center',backgroundColor:store.settings.dark?'#101b14':'#fff'}}><NavProvider initial="splash"><Router/></NavProvider></View></ThemeProvider>;
+  return <ThemeProvider dark={store.settings.dark}><View style={{flex:1,width:'100%',...(Platform.OS === 'web' ? { minWidth: 0 } : { maxWidth: 480 }),alignSelf:'center',backgroundColor:store.settings.dark?'#101b14':'#fff'}}><NavProvider initial="splash"><Router/></NavProvider></View></ThemeProvider>;
 }
 class AppBoundary extends React.Component {
   state={error:null,key:0};

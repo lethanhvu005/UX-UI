@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Dimensions, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from '../primitives';
+import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from '../primitives';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C, z, shadow } from '../theme';
 import { Icon, Img, Press, Screen, Txt } from '../ui';
@@ -18,7 +18,6 @@ const CATS = [
   { label: 'Thủy tinh', bg: '#dfe9fb', img: 'home_image29', to: ['handbookItem', { id: 'glass' }] },
 ];
 const BANNERS = ['home_rectangle750', 'home_rectangle751', 'home_rectangle752'];
-const { width: W } = Dimensions.get('window');
 
 export function Home() {
   const nav = useNav();
@@ -26,7 +25,10 @@ export function Home() {
   const [menu, setMenu] = useState(false);
   const [banner, setBanner] = useState(0);
   const [member, setMember] = useState(null);
-  const bannerW = W - z(39);
+  const { width: W } = useWindowDimensions();
+  const wideWeb = Platform.OS === 'web' && W >= 800;
+  const sidePad = wideWeb ? 32 : z(12);
+  const bannerW = Math.max(1, W - (wideWeb ? sidePad * 2 + z(15) : z(39)));
   return (
     <Screen active="home">
       <View style={st.blobRight} /><View style={st.blobLeft} />
@@ -49,21 +51,21 @@ export function Home() {
         </Press>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: z(12), paddingBottom: z(130), gap: z(28) }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: sidePad, paddingBottom: z(130), gap: z(28) }} showsVerticalScrollIndicator={false}>
         {/* Hero */}
-        <View style={{ height: z(262), marginTop: z(6) }}>
-          <Txt s={30} w="700" style={{ width: z(174), lineHeight: z(34) }}>
-            <Txt s={30} w="700" c={C.green}>Phân loại</Txt> hôm nay, <Txt s={30} w="700" c={C.green}>Xanh mãi</Txt> ngày mai
+        <View style={{ height: z(wideWeb ? 310 : 262), marginTop: z(6) }}>
+          <Txt s={wideWeb ? 42 : 30} w="700" style={{ width: wideWeb ? '48%' : z(174), lineHeight: z(wideWeb ? 48 : 34), marginTop: wideWeb ? z(22) : 0 }}>
+            <Txt s={wideWeb ? 42 : 30} w="700" c={C.green}>Phân loại</Txt> hôm nay, <Txt s={wideWeb ? 42 : 30} w="700" c={C.green}>Xanh mãi</Txt> ngày mai
           </Txt>
-          <Txt s={13} c="rgba(0,0,0,0.7)" center style={{ width: z(160), marginTop: z(14) }}>Phân loại rác – thói quen của người văn minh</Txt>
+          <Txt s={wideWeb ? 17 : 13} c="rgba(0,0,0,0.7)" center={!wideWeb} style={{ width: wideWeb ? '48%' : z(160), marginTop: z(14) }}>Phân loại rác – thói quen của người văn minh</Txt>
           <View style={[st.dot, { left: z(24), top: z(190), width: z(22), height: z(22), backgroundColor: '#2f7a33' }]} />
-          <Press label="Bắt đầu hành trình" onPress={() => nav.go('handbookList')} style={st.start}>
+          <Press label="Bắt đầu hành trình" onPress={() => nav.go('handbookList')} style={[st.start, wideWeb && { left: 0, top: z(245), width: z(176), height: z(42) }]}>
             <Txt s={12} w="700" c={C.white}>Bắt đầu hành trình</Txt>
           </Press>
           <View style={[st.dot, { left: z(140), top: z(212), width: z(14), height: z(14), backgroundColor: '#f7c948' }]} />
-          <Img name="home_rectangle736" style={[st.heroImg, { left: z(180), top: z(60), height: z(146) }]} />
-          <Img name="home_rectangle252" style={[st.heroImg, st.shadowImg, { left: z(280), top: z(4), height: z(116) }]} />
-          <Img name="home_rectangle253" style={[st.heroImg, st.shadowImg, { left: z(281), top: z(136), height: z(116) }]} />
+          <Img name="home_rectangle736" style={[st.heroImg, wideWeb ? { right: '22%', top: z(36), width: '18%', height: z(225) } : { left: z(180), top: z(60), height: z(146) }]} />
+          <Img name="home_rectangle252" style={[st.heroImg, st.shadowImg, wideWeb ? { right: '2%', top: z(4), width: '18%', height: z(138) } : { left: z(280), top: z(4), height: z(116) }]} />
+          <Img name="home_rectangle253" style={[st.heroImg, st.shadowImg, wideWeb ? { right: '2%', top: z(156), width: '18%', height: z(138) } : { left: z(281), top: z(136), height: z(116) }]} />
         </View>
 
         {/* Rác cần phân loại (205:3889 -> 205:8650 SoTayRac) */}
@@ -72,7 +74,7 @@ export function Home() {
             <Txt s={15} w="800">Rác Cần Phân Loại</Txt>
             <Press label="Tất cả" onPress={() => nav.go('handbook')}><Txt s={14} w="700" c="#57aa5b">Tất cả</Txt></Press>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(30), paddingTop: z(16), paddingRight: z(10) }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(30), paddingTop: z(16), paddingRight: z(10), ...(wideWeb ? { flexGrow: 1, justifyContent: 'space-around' } : {}) }}>
             {CATS.map(c => (
               <Press key={c.label} label={c.label} onPress={() => nav.go(...c.to)} style={{ alignItems: 'center', gap: z(10) }}>
                 <View style={[st.catCircle, { backgroundColor: c.bg }]}>
@@ -90,7 +92,7 @@ export function Home() {
             snapToInterval={bannerW + z(15)} decelerationRate="fast" ItemSeparatorComponent={() => <View style={{ width: z(15) }} />}
             onMomentumScrollEnd={e => setBanner(Math.round(e.nativeEvent.contentOffset.x / (bannerW + z(15))))}
             renderItem={({ item }) => (
-              <Press label="GreenSteps" onPress={() => nav.go('activity', { id: 'act3' })} style={{ width: bannerW, height: z(162), borderRadius: z(10), overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+              <Press label="GreenSteps" onPress={() => nav.go('activity', { id: 'act3' })} style={{ width: bannerW, height: z(wideWeb ? 260 : 162), borderRadius: z(10), overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
                 <Img name={item} style={StyleSheet.absoluteFill} />
                 <Txt s={25} w="800" c={C.white} style={st.tshadow}>GreenSteps</Txt>
                 <Txt s={17} w="700" c={C.white} style={[st.tshadow, { marginTop: z(12) }]}>Bảo vệ môi trường - Kiến tạo tương lai</Txt>
@@ -107,13 +109,13 @@ export function Home() {
             <Txt s={20} w="700">Hoạt động nổi bật</Txt>
             <Press label="Tất cả hoạt động" onPress={() => nav.go('activities')}><Txt s={14} w="700" c="#575757">Tất cả</Txt></Press>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(16), paddingVertical: z(14), paddingRight: z(10) }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: z(16), paddingVertical: z(14), paddingRight: z(10), ...(wideWeb ? { flexGrow: 1, justifyContent: 'space-evenly' } : {}) }}>
             {ACTIVITIES.map(a => <WorkCard key={a.id} a={a} />)}
           </ScrollView>
         </View>
 
         {/* Thống kê rác toàn cầu */}
-        <View style={{ height: z(240), flexDirection: 'row' }}>
+        <View style={{ height: z(240), flexDirection: 'row', ...(wideWeb ? { width: '100%', maxWidth: 900, alignSelf: 'center' } : {}) }}>
           <View style={st.footerImgWrap}>
             <Img name="home_rectangle28" style={StyleSheet.absoluteFill} />
             <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(255,255,255,0.25)' }]} />
@@ -139,7 +141,7 @@ export function Home() {
           <View style={{ width: z(48), height: z(4), borderRadius: 2, backgroundColor: C.green, marginTop: z(6) }} />
           <Txt s={18} w="600" center style={{ marginTop: z(16) }}>Cùng chung tay bảo vệ môi trường xanh cùng</Txt>
           <Txt s={18} w="800" c={C.greenText} style={{ marginTop: z(4), letterSpacing: 0.5 }}>GreenSteps</Txt>
-          <View style={{ height: z(252), width: '100%', marginTop: z(10) }}>
+          <View style={{ height: z(252), width: '100%', marginTop: z(10), ...(wideWeb ? { maxWidth: 650 } : {}) }}>
             <Img name="home_image50" style={{ position: 'absolute', alignSelf: 'center', top: z(8), width: z(184), height: z(184) }} mode="contain" />
             {getDemoMembers(store).map((member, index) => {
               const position = index === 4 ? { alignSelf: 'center', top: z(198) } : { [index % 2 ? 'right' : 'left']: z(4), top: z(index < 2 ? 16 : 120) };
